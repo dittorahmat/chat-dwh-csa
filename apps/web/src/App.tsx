@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { DataChart, type ChartConfig } from "./components/DataChart";
 
 interface ChatMessage {
   id: string;
@@ -7,6 +8,7 @@ interface ChatMessage {
   sql?: string;
   columns?: string[];
   rows?: Record<string, unknown>[];
+  chart?: ChartConfig | null;
 }
 
 export default function App() {
@@ -69,6 +71,7 @@ export default function App() {
           sql: body.sql,
           columns: body.columns,
           rows: body.rows,
+          chart: body.chart ?? null,
         },
       ]);
     } catch (err) {
@@ -110,6 +113,9 @@ export default function App() {
           {messages.map((m) => (
             <div key={m.id} className={`msg ${m.role}`}>
               <div>{m.text}</div>
+              {m.chart && m.rows && m.rows.length > 0 && (
+                <DataChart chart={m.chart} rows={m.rows} />
+              )}
               {m.rows && m.rows.length > 0 && m.columns && m.columns.length > 0 && (
                 <div className="table-wrap">
                   <table className="data-table">

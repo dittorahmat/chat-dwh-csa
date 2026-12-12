@@ -78,6 +78,41 @@ describe("CSAP DWH API", () => {
     expect(body.sql).toContain("LIMIT 100");
     expect(body.rows).toEqual(mockRows);
     expect(body.columns).toEqual(["nama_divisi", "total_omzet_bersih"]);
+    expect(body.chart).toBeNull();
+  });
+
+  it("POST /api/chat returns chart metadata when query returns 2+ rows with a numeric column", async () => {
+    const mockRows = [
+      { nama_divisi: "Bahan Bangunan", total_omzet_bersih: 20510000 },
+      { nama_divisi: "FMCG", total_omzet_bersih: 15200000 },
+    ];
+    const mockDb: DwhClient = {
+      ping: async () => true,
+      executeQuery: async () => ({
+        rows: mockRows,
+        columns: ["nama_divisi", "total_omzet_bersih"],
+      }),
+    };
+    const mockLlm: LLMProvider = {
+      generateSQL: async () =>
+        "SELECT d.nama_divisi, SUM(f.omzet_bersih) AS total_omzet_bersih FROM fact_penjualan f JOIN dim_divisi d ON d.divisi_id = f.divisi_id GROUP BY d.nama_divisi",
+      summarizeResult: async () => "Ringkasan omzet per divisi.",
+    };
+    const app = createApp(mockDb, mockLlm);
+
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Bandingkan omzet per divisi" }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.chart).toEqual({
+      type: "bar",
+      xKey: "nama_divisi",
+      yKey: "total_omzet_bersih",
+      title: "total_omzet_bersih by nama_divisi",
+    });
   });
 
   it("POST /api/chat rejects unsafe non-SELECT SQL without executing query", async () => {

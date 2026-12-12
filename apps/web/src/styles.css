@@ -236,3 +236,72 @@ body {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.chart-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.chart-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.chart-grid {
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+}
+
+.chart-axis-text {
+  fill: var(--text-muted);
+  font-size: 10px;
+}
+
+.chart-bar {
+  fill: var(--accent);
+  transition: fill 0.15s ease;
+}
+
+.chart-bar.active {
+  fill: var(--accent-hover);
+}
+
+.chart-line {
+  stroke: var(--accent);
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart-dot {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+  transition: r 0.15s ease;
+}
+
+.chart-item {
+  cursor: pointer;
+}
+
+.chart-tooltip {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text);
+}

@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { createLLMProvider, type ChatMessage, type LLMProvider } from "./llm/provider";
 import { SemanticDictionary } from "./semantic/dictionary";
 import { validateSQL } from "./sql/validator";
+import { detectChart } from "./chart/detector";
 
 export interface QueryResult {
   rows: Record<string, unknown>[];
@@ -55,12 +56,14 @@ export function createApp(db: DwhClient, llm?: LLMProvider) {
 
       const { rows, columns } = await db.executeQuery(validation.sql);
       const answer = await activeLlm.summarizeResult(message, validation.sql, rows);
+      const chart = detectChart(columns, rows);
 
       return c.json({
         answer,
         sql: validation.sql,
         rows,
         columns,
+        chart,
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : "Unknown error";
