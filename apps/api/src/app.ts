@@ -46,7 +46,7 @@ export function createApp(db: DwhClient, llm?: LLMProvider) {
       const systemPrompt = semanticDictionary.buildSystemPrompt();
       const rawSql = await activeLlm.generateSQL(message, systemPrompt, history);
 
-      const validation = validateSQL(rawSql);
+      const validation = validateSQL(rawSql, semanticDictionary.getRegistry());
       if (!validation.valid || !validation.sql) {
         return c.json(
           { error: validation.error ?? "Generated SQL is not allowed" },

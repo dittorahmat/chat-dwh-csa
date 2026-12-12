@@ -1,0 +1,35 @@
+models:
+  - name: fact_penjualan
+    table: fact_penjualan
+    description: Transaksi penjualan harian per cabang, divisi, SKU, pelanggan, dan salesman.
+    columns:
+      - name: penjualan_id
+        type: integer
+        primary_key: true
+      - name: tanggal
+        type: date
+      - name: cabang_id
+        type: integer
+      - name: divisi_id
+        type: integer
+      - name: sku_id
+        type: integer
+      - name: pelanggan_id
+        type: integer
+      - name: salesman_id
+        type: integer
+      - name: qty_terjual
+        type: numeric
+      - name: omzet_kotor
+        type: numeric
+      - name: retur_penjualan
+        type: numeric
+      - name: omzet_bersih
+        type: numeric
+    metrics:
+      - name: omzet_bersih
+        expression: "SUM(f.omzet_bersih)"
+        description: "Sudah tersedia sebagai kolom GENERATED (omzet_kotor - retur_penjualan) di fact_penjualan. Gunakan SUM(f.omzet_bersih)."
+      - name: gross_margin
+        expression: "SUM(f.omzet_bersih) - SUM(f.qty_terjual * s.harga_satuan * 0.80)"
+        description: "Estimasi margin kotor terhadap estimasi HPP/COGS 80% jika HPP tidak tersedia eksplisit."

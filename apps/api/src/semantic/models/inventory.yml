@@ -1,0 +1,25 @@
+models:
+  - name: fact_inventory
+    table: fact_inventory
+    description: Snapshot stok gudang per cabang dan SKU.
+    columns:
+      - name: inventory_id
+        type: integer
+        primary_key: true
+      - name: tanggal_snapshot
+        type: date
+      - name: cabang_id
+        type: integer
+      - name: sku_id
+        type: integer
+      - name: stok_tersedia
+        type: numeric
+      - name: stok_minimum
+        type: numeric
+    metrics:
+      - name: stok_tersedia
+        expression: "SUM(fi.stok_tersedia)"
+        description: "Jumlah unit siap jual di gudang pada snapshot terbaru: tanggal_snapshot = (SELECT MAX(tanggal_snapshot) FROM fact_inventory)."
+      - name: dead_stock
+        expression: "fi.stok_tersedia > 0 AND NOT EXISTS (SELECT 1 FROM fact_penjualan fp WHERE fp.sku_id = fi.sku_id AND fp.cabang_id = fi.cabang_id AND fp.tanggal >= CURRENT_DATE - INTERVAL '90 days')"
+        description: "SKU dengan stok_tersedia > 0 pada snapshot terbaru namun tidak memiliki transaksi di fact_penjualan dalam 90 hari terakhir."

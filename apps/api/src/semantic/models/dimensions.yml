@@ -1,0 +1,90 @@
+models:
+  - name: dim_cabang
+    table: dim_cabang
+    description: Unit operasional distribusi di kota/wilayah tertentu.
+    columns:
+      - name: cabang_id
+        type: integer
+        primary_key: true
+      - name: kode_cabang
+        type: text
+      - name: nama_cabang
+        type: text
+      - name: region
+        type: text
+
+  - name: dim_divisi
+    table: dim_divisi
+    description: "Lini bisnis utama: Bahan Bangunan, Kimia, FMCG."
+    columns:
+      - name: divisi_id
+        type: integer
+        primary_key: true
+      - name: kode_divisi
+        type: text
+      - name: nama_divisi
+        type: text
+
+  - name: dim_sku
+    table: dim_sku
+    description: Satuan produk unik yang dijual dan disimpan di gudang.
+    columns:
+      - name: sku_id
+        type: integer
+        primary_key: true
+      - name: kode_sku
+        type: text
+      - name: nama_sku
+        type: text
+      - name: divisi_id
+        type: integer
+      - name: satuan
+        type: text
+      - name: harga_satuan
+        type: numeric
+
+  - name: dim_pelanggan
+    table: dim_pelanggan
+    description: Mitra ritel, toko bangunan, atau pembeli B2B.
+    columns:
+      - name: pelanggan_id
+        type: integer
+        primary_key: true
+      - name: kode_pelanggan
+        type: text
+      - name: nama_toko
+        type: text
+      - name: segmen
+        type: text
+      - name: cabang_id
+        type: integer
+
+  - name: dim_salesman
+    table: dim_salesman
+    description: Tenaga penjual di cabang tertentu.
+    columns:
+      - name: salesman_id
+        type: integer
+        primary_key: true
+      - name: kode_salesman
+        type: text
+      - name: nama_salesman
+        type: text
+      - name: cabang_id
+        type: integer
+      - name: divisi_id
+        type: integer
+
+  - name: dim_principal
+    table: dim_principal
+    description: Pemasok atau produsen barang yang didistribusikan CSAP.
+    columns:
+      - name: principal_id
+        type: integer
+        primary_key: true
+      - name: kode_principal
+        type: text
+      - name: nama_principal
+        type: text
+      - name: kategori
+        type: text

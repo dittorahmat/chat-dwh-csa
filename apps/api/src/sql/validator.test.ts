@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { validateSQL } from "./validator";
+import { parseMdlModelsYaml, validateMdlRegistry } from "../semantic/mdl";
 
 describe("SQLValidator", () => {
   it("accepts a valid SELECT query and appends LIMIT 100 when missing", () => {
@@ -51,5 +52,31 @@ describe("SQLValidator", () => {
   it("rejects empty or non-SELECT queries", () => {
     expect(validateSQL("").valid).toBe(false);
     expect(validateSQL("EXPLAIN SELECT 1").valid).toBe(false);
+  });
+
+  it("rejects unexposed tables and hidden columns when MDL registry is provided", () => {
+    const models = parseMdlModelsYaml(`
+models:
+  - name: fact_penjualan
+    table: fact_penjualan
+    columns:
+      - name: omzet_bersih
+        type: numeric
+      - name: secret_margin
+        type: numeric
+        exposed: false
+`);
+    const registry = validateMdlRegistry(models, []);
+
+    const ok = validateSQL("SELECT omzet_bersih FROM fact_penjualan LIMIT 10", registry);
+    expect(ok.valid).toBe(true);
+
+    const badTable = validateSQL("SELECT * FROM users LIMIT 10", registry);
+    expect(badTable.valid).toBe(false);
+    expect(badTable.error).toContain('table "users" is not exposed');
+
+    const badCol = validateSQL("SELECT secret_margin FROM fact_penjualan LIMIT 10", registry);
+    expect(badCol.valid).toBe(false);
+    expect(badCol.error).toContain('column "fact_penjualan.secret_margin" is hidden');
   });
 });

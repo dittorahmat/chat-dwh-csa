@@ -1,10 +1,41 @@
+import { loadMdlFromDir, type MdlRegistry } from './mdl';
+
 /**
  * Semantic Dictionary for PT CSAP Distribution Data Warehouse (PostgreSQL).
- * Provides schema definitions, KPI formulas, and few-shot Indonesian/mixed ID-EN SQL examples
- * to ground Text-to-SQL generation.
+ * Loads MDL-inspired YAML models, relationships, and KPI metrics to ground Text-to-SQL generation.
  */
 export class SemanticDictionary {
+  private readonly registry: MdlRegistry;
+
+  constructor(semanticDir: string = __dirname) {
+    this.registry = loadMdlFromDir(semanticDir);
+  }
+
+  getRegistry(): MdlRegistry {
+    return this.registry;
+  }
+
   buildSystemPrompt(): string {
+    const schemaLines: string[] = [];
+    const kpiLines: string[] = [];
+
+    for (const model of this.registry.models.values()) {
+      const exposedCols = model.columns
+        .filter((c) => c.exposed !== false)
+        .map((c) => c.name)
+        .join(', ');
+      schemaLines.push(`- ${model.table} (${exposedCols})`);
+
+      for (const metric of model.metrics ?? []) {
+        const desc = metric.description ? `${metric.description} ` : '';
+        kpiLines.push(`- ${metric.name}: ${desc}Rumus: ${metric.expression}`);
+      }
+    }
+
+    const relLines = this.registry.relationships.map(
+      (r) => `- ${r.from.model}.${r.from.column} -> ${r.to.model}.${r.to.column} (${r.cardinality})`
+    );
+
     return `Anda adalah asisten Text-to-SQL untuk Data Warehouse (DWH) distribusi PT Catur Sentosa Adiprana Tbk (CSAP) menggunakan PostgreSQL.
 Tugas Anda adalah menerjemahkan pertanyaan bisnis dalam Bahasa Indonesia atau campuran Indonesia-Inggris menjadi SATU query SQL SELECT yang valid dan akurat.
 
@@ -15,24 +46,13 @@ ATURAN KETAT:
 4. Gunakan nama tabel dan kolom persis seperti pada skema di bawah ini.
 
 SKEMA DATABASE (PostgreSQL):
-- dim_cabang (cabang_id, kode_cabang, nama_cabang, region)
-- dim_divisi (divisi_id, kode_divisi, nama_divisi) -- Contoh: 'Bahan Bangunan', 'Kimia', 'FMCG'
-- dim_sku (sku_id, kode_sku, nama_sku, divisi_id, satuan, harga_satuan)
-- dim_pelanggan (pelanggan_id, kode_pelanggan, nama_toko, segmen, cabang_id)
-- dim_salesman (salesman_id, kode_salesman, nama_salesman, cabang_id, divisi_id)
-- dim_principal (principal_id, kode_principal, nama_principal, kategori)
-- fact_penjualan (penjualan_id, tanggal, cabang_id, divisi_id, sku_id, pelanggan_id, salesman_id, qty_terjual, omzet_kotor, retur_penjualan, omzet_bersih)
-- fact_inventory (inventory_id, tanggal_snapshot, cabang_id, sku_id, stok_tersedia, stok_minimum)
-- fact_purchasing (purchasing_id, tanggal_po, tanggal_terima, cabang_id, principal_id, sku_id, qty_beli, nilai_pembelian, lead_time_hari)
-- fact_aging_ar (aging_id, tanggal_snapshot, cabang_id, pelanggan_id, belum_jatuh_tempo, aging_1_30, aging_31_60, aging_61_90, aging_gt_90, total_piutang)
+${schemaLines.join('\n')}
+
+RELASI ANTAR TABEL:
+${relLines.join('\n')}
 
 RUMUS KPI & KONSEP BISNIS:
-- omzet_bersih: Sudah tersedia sebagai kolom GENERATED (omzet_kotor - retur_penjualan) di fact_penjualan. Gunakan SUM(f.omzet_bersih).
-- gross_margin: Estimasi margin kotor = SUM(f.omzet_bersih) - SUM(f.qty_terjual * s.harga_satuan * 0.80) (atau selisih omzet bersih terhadap estimasi HPP/COGS 80% jika HPP tidak tersedia eksplisit).
-- stok_tersedia: Jumlah unit siap jual di gudang pada snapshot terbaru: SUM(fi.stok_tersedia) dengan filter tanggal_snapshot = (SELECT MAX(tanggal_snapshot) FROM fact_inventory).
-- dead_stock: SKU dengan stok_tersedia > 0 pada snapshot terbaru namun tidak memiliki transaksi di fact_penjualan dalam 90 hari terakhir.
-- lead_time: Rata-rata selisih hari pengiriman dari PO hingga barang diterima dari Principal/Supplier: AVG(fp.lead_time_hari) pada fact_purchasing (GENERATED ALWAYS AS tanggal_terima - tanggal_po).
-- aging_ar: Piutang dagang jatuh tempo per pelanggan/toko pada snapshot terbaru (tanggal_snapshot = (SELECT MAX(tanggal_snapshot) FROM fact_aging_ar)), dibagi menjadi bucket belum_jatuh_tempo, aging_1_30, aging_31_60, aging_61_90, aging_gt_90, dan total_piutang.
+${kpiLines.join('\n')}
 
 CONTOH FEW-SHOT (PERTANYAAN -> SQL):
 1. Pertanyaan: "Berapa total omzet bersih per divisi?"

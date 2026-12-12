@@ -1,0 +1,28 @@
+models:
+  - name: fact_purchasing
+    table: fact_purchasing
+    description: Transaksi pembelian barang dari Principal/Supplier ke cabang.
+    columns:
+      - name: purchasing_id
+        type: integer
+        primary_key: true
+      - name: tanggal_po
+        type: date
+      - name: tanggal_terima
+        type: date
+      - name: cabang_id
+        type: integer
+      - name: principal_id
+        type: integer
+      - name: sku_id
+        type: integer
+      - name: qty_beli
+        type: numeric
+      - name: nilai_pembelian
+        type: numeric
+      - name: lead_time_hari
+        type: numeric
+    metrics:
+      - name: lead_time
+        expression: "AVG(fp.lead_time_hari)"
+        description: "Rata-rata selisih hari pengiriman dari PO hingga barang diterima dari Principal/Supplier (GENERATED ALWAYS AS tanggal_terima - tanggal_po)."

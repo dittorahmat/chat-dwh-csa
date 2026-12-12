@@ -1,0 +1,30 @@
+models:
+  - name: fact_aging_ar
+    table: fact_aging_ar
+    description: Snapshot piutang dagang jatuh tempo per cabang dan pelanggan/toko.
+    columns:
+      - name: aging_id
+        type: integer
+        primary_key: true
+      - name: tanggal_snapshot
+        type: date
+      - name: cabang_id
+        type: integer
+      - name: pelanggan_id
+        type: integer
+      - name: belum_jatuh_tempo
+        type: numeric
+      - name: aging_1_30
+        type: numeric
+      - name: aging_31_60
+        type: numeric
+      - name: aging_61_90
+        type: numeric
+      - name: aging_gt_90
+        type: numeric
+      - name: total_piutang
+        type: numeric
+    metrics:
+      - name: aging_ar
+        expression: "SUM(fa.total_piutang)"
+        description: "Piutang dagang jatuh tempo per pelanggan/toko pada snapshot terbaru (tanggal_snapshot = (SELECT MAX(tanggal_snapshot) FROM fact_aging_ar)), dibagi menjadi bucket belum_jatuh_tempo, aging_1_30, aging_31_60, aging_61_90, aging_gt_90, dan total_piutang."

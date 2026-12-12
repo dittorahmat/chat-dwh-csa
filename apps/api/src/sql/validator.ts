@@ -1,3 +1,5 @@
+import type { MdlRegistry } from "../semantic/mdl";
+
 export interface SQLValidationResult {
   valid: boolean;
   sql?: string;
@@ -14,10 +16,11 @@ function stripCodeFences(raw: string): string {
 }
 
 /**
- * Validates that a generated SQL query is a single read-only SELECT statement
- * and enforces a LIMIT clause (defaulting to LIMIT 100 if omitted).
+ * Validates that a generated SQL query is a single read-only SELECT statement,
+ * enforces a LIMIT clause (defaulting to LIMIT 100 if omitted), and optionally
+ * enforces MDL selective-exposure guardrails.
  */
-export function validateSQL(rawSql: string): SQLValidationResult {
+export function validateSQL(rawSql: string, mdlRegistry?: MdlRegistry): SQLValidationResult {
   const cleaned = stripCodeFences(rawSql).replace(/;+$/, "").trim();
 
   if (!cleaned) {
@@ -34,6 +37,33 @@ export function validateSQL(rawSql: string): SQLValidationResult {
 
   if (FORBIDDEN_KEYWORDS.test(cleaned)) {
     return { valid: false, error: "Query rejected: contains forbidden write or DDL keyword." };
+  }
+
+  if (mdlRegistry) {
+    const tableMatches = cleaned.matchAll(/\b(?:FROM|JOIN)\s+([a-zA-Z_][a-zA-Z0-9_]*)/gi);
+    for (const match of tableMatches) {
+      const tableName = match[1];
+      if (!mdlRegistry.exposedColumnsByTable.has(tableName)) {
+        return {
+          valid: false,
+          error: `Query rejected: table "${tableName}" is not exposed in the semantic model.`,
+        };
+      }
+    }
+
+    for (const model of mdlRegistry.models.values()) {
+      for (const col of model.columns) {
+        if (col.exposed === false) {
+          const colPattern = new RegExp(`\\b${col.name}\\b`, "i");
+          if (colPattern.test(cleaned)) {
+            return {
+              valid: false,
+              error: `Query rejected: column "${model.table}.${col.name}" is hidden by selective exposure.`,
+            };
+          }
+        }
+      }
+    }
   }
 
   const hasLimit = /\bLIMIT\s+\d+\b/i.test(cleaned);
