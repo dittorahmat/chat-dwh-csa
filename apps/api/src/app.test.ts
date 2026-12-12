@@ -183,4 +183,75 @@ describe("CSAP DWH API", () => {
     expect(res.status).toBe(200);
     expect(receivedHistory).toEqual(history);
   });
+
+  it("POST /api/chat works end-to-end with LLM_PROVIDER=on-premise for generateSQL and summarize", async () => {
+    const originalFetch = globalThis.fetch;
+    const prevEnv = {
+      LLM_PROVIDER: process.env.LLM_PROVIDER,
+      LLM_BASE_URL: process.env.LLM_BASE_URL,
+      LLM_MODEL: process.env.LLM_MODEL,
+      LLM_API_KEY: process.env.LLM_API_KEY,
+    };
+
+    const fetchCalls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      fetchCalls.push(url);
+      const isSqlCall = fetchCalls.length === 1;
+      const content = isSqlCall
+        ? "SELECT d.nama_divisi, SUM(f.omzet_bersih) AS total_omzet_bersih FROM fact_penjualan f JOIN dim_divisi d ON d.divisi_id = f.divisi_id GROUP BY d.nama_divisi"
+        : "Divisi Bahan Bangunan mencatat total omzet bersih Rp 20.510.000.";
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    process.env.LLM_PROVIDER = "on-premise";
+    process.env.LLM_BASE_URL = "http://localhost:11434/v1";
+    process.env.LLM_MODEL = "qwen2.5-coder:14b";
+    process.env.LLM_API_KEY = "ollama";
+
+    try {
+      const mockRows = [
+        { nama_divisi: "Bahan Bangunan", total_omzet_bersih: "20510000.00" },
+      ];
+      const mockDb: DwhClient = {
+        ping: async () => true,
+        executeQuery: async () => ({
+          rows: mockRows,
+          columns: ["nama_divisi", "total_omzet_bersih"],
+        }),
+      };
+      const app = createApp(mockDb);
+
+      const res = await app.request("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "Tampilkan omzet bersih per divisi" }),
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.sql).toContain("SELECT d.nama_divisi");
+      expect(body.sql).toContain("LIMIT 100");
+      expect(body.answer).toContain("Bahan Bangunan");
+      expect(body.rows).toEqual(mockRows);
+      expect(fetchCalls).toEqual([
+        "http://localhost:11434/v1/chat/completions",
+        "http://localhost:11434/v1/chat/completions",
+      ]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      for (const [key, val] of Object.entries(prevEnv)) {
+        if (val === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = val;
+        }
+      }
+    }
+  });
 });

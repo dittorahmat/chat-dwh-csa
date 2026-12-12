@@ -213,4 +213,88 @@ describe("OpenAICompatibleProvider", () => {
     );
     expect(summary).toContain("1,2 miliar");
   });
+
+  it("strips markdown fences and whitespace from generateSQL and summarizeResult", async () => {
+    const mockFetch = (async () => {
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: "  ```sql\nSELECT nama_divisi FROM dim_divisi LIMIT 10;\n```  ",
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const provider = new OpenAICompatibleProvider({ fetchFn: mockFetch });
+    const sql = await provider.generateSQL("Tampilkan divisi", "SCHEMA PROMPT");
+    expect(sql).toBe("SELECT nama_divisi FROM dim_divisi LIMIT 10;");
+
+    const jsonFencedFetch = (async () => {
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: "\n```json\n{\"summary\": \"Total 10\"}\n```\n",
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const provider2 = new OpenAICompatibleProvider({ fetchFn: jsonFencedFetch });
+    const summary = await provider2.summarizeResult("Q", "SELECT 1", []);
+    expect(summary).toBe('{"summary": "Total 10"}');
+  });
+
+  it("throws a clear, actionable error on malformed JSON response", async () => {
+    const mockFetch = (async () => {
+      return new Response("<html>502 Bad Gateway</html>", {
+        status: 502,
+        headers: { "Content-Type": "text/html" },
+      });
+    }) as typeof fetch;
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: "http://localhost:11434/v1",
+      fetchFn: mockFetch,
+    });
+
+    await expect(provider.generateSQL("Q", "SCHEMA")).rejects.toThrow(
+      /invalid JSON|HTTP 502/i
+    );
+  });
+
+  it("throws a clear, actionable error on HTTP error or network/timeout failure", async () => {
+    const httpErrorFetch = (async () => {
+      return new Response(
+        JSON.stringify({ error: { message: "Model not found" } }),
+        { status: 404, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const p1 = new OpenAICompatibleProvider({ fetchFn: httpErrorFetch });
+    await expect(p1.generateSQL("Q", "SCHEMA")).rejects.toThrow("Model not found");
+
+    const timeoutFetch = (async () => {
+      const err = new Error("The operation timed out");
+      err.name = "TimeoutError";
+      throw err;
+    }) as typeof fetch;
+
+    const p2 = new OpenAICompatibleProvider({
+      baseUrl: "http://localhost:11434/v1",
+      fetchFn: timeoutFetch,
+    });
+    await expect(p2.generateSQL("Q", "SCHEMA")).rejects.toThrow(
+      /timed out|unreachable|http:\/\/localhost:11434\/v1/i
+    );
+  });
 });

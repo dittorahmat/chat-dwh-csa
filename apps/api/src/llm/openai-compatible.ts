@@ -23,6 +23,12 @@ interface OpenAIChatResponse {
   };
 }
 
+export function stripMarkdownFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenceMatch = trimmed.match(/^```[a-zA-Z0-9_-]*\s*\r?\n?([\s\S]*?)\r?\n?```$/);
+  return (fenceMatch ? fenceMatch[1] : trimmed).trim();
+}
+
 export class OpenAICompatibleProvider implements LLMProvider {
   private readonly baseUrl: string;
   private readonly apiKey: string;
@@ -47,22 +53,42 @@ export class OpenAICompatibleProvider implements LLMProvider {
       headers["Authorization"] = `Bearer ${this.apiKey}`;
     }
 
-    const res = await this.fetchFn(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model: this.model,
-        messages,
-        temperature: 0.1,
-      }),
-    });
-
-    const data = (await res.json()) as OpenAIChatResponse;
-    if (!res.ok) {
-      throw new Error(data.error?.message ?? `OpenAI-compatible API error (${res.status})`);
+    let res: Response;
+    try {
+      res = await this.fetchFn(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: this.model,
+          messages,
+          temperature: 0.1,
+        }),
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `Failed to reach OpenAI-compatible endpoint at ${this.baseUrl}: ${detail}`
+      );
     }
 
-    const text = data.choices?.[0]?.message?.content?.trim();
+    const rawBody = await res.text();
+    let data: OpenAIChatResponse;
+    try {
+      data = JSON.parse(rawBody) as OpenAIChatResponse;
+    } catch {
+      throw new Error(
+        `OpenAI-compatible API returned invalid JSON (HTTP ${res.status})`
+      );
+    }
+
+    if (!res.ok) {
+      throw new Error(
+        data.error?.message ?? `OpenAI-compatible API error (HTTP ${res.status})`
+      );
+    }
+
+    const rawContent = data.choices?.[0]?.message?.content;
+    const text = rawContent ? stripMarkdownFences(rawContent) : "";
     if (!text) {
       throw new Error("OpenAI-compatible API returned an empty response.");
     }

@@ -1,7 +1,8 @@
 # Coding Standards (`chat-dwh-csap`)
 
 ## Backend (`apps/api`)
-- Keep shared LLM prompt and chat history formatting helpers (e.g., `buildSummarizePrompt`, `formatHistoryEntry`) in `apps/api/src/llm/provider.ts` so all providers (`gemini.ts`, `openai-compatible.ts`) stay DRY.
+- Keep shared LLM prompt, chat history, and fence-stripping helpers (e.g., `buildSummarizePrompt`, `formatHistoryEntry`, `stripMarkdownFences` in `apps/api/src/llm/`) DRY and reused across providers and scripts (`mdl-draft.ts`).
+- Avoid duplicating parsing logic (e.g., `PRIMARY KEY` or DDL extraction); extract a local helper when a pattern repeats.
 - Keep SQL validation strict (`SELECT` only, single statement, forced `LIMIT`) in `apps/api/src/sql/validator.ts`.
 
 ## Frontend (`apps/web`)
