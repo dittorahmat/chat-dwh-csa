@@ -1,0 +1,13 @@
+{
+  "name": "chat-dwh-csap",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "bun run --filter @csap/api dev",
+    "dev:web": "bun run --filter @csap/web dev",
+    "build:web": "bun run --filter @csap/web build",
+    "test": "bun test apps/api/src"
+  }
+}
