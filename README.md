@@ -4,7 +4,7 @@ Natural-language Data Warehouse (DWH) chatbot PoC for **PT CSAP Distribution**. 
 
 ## Architecture
 - `apps/api` — Bun HTTP API (`src/index.ts`), PostgreSQL DWH query runner, and pluggable LLM providers (`src/llm/provider.ts`, `gemini.ts`, `openai-compatible.ts`).
-- `apps/web` — React + Vite frontend (`src/components/DataChart.tsx`, etc.) with interactive SVG bar/line charts.
+- `apps/web` — React + Vite frontend (`src/components/DataChart.tsx`, etc.) with 8 auto-generated SVG/UI chart types: `bar`, `horizontal_bar`, `stacked_bar`, `line`, `area`, `pie`, `kpi`, and `combo`.
 - `docker-compose.yml` — Local PostgreSQL instance for the DWH database.
 
 ## Environment Setup (`.env`)
@@ -36,6 +36,7 @@ docker compose up -d
 ## Commands
 ```bash
 bun install          # Install workspace dependencies
+bun run dev          # Start API and web dev servers concurrently
 bun run dev:api      # Start API server
 bun run dev:web      # Start Vite web dev server
 bun test             # Run unit tests

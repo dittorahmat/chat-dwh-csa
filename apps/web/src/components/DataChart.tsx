@@ -290,6 +290,40 @@ export function DataChart({ chart, rows }: DataChartProps) {
     );
   }
 
+  const CHART_WIDTH = 560;
+  const CHART_HEIGHT = 220;
+  const PAD_LEFT = 52;
+  const PAD_RIGHT = 18;
+  const PAD_TOP = 18;
+  const PAD_BOTTOM = 42;
+  const PLOT_W = CHART_WIDTH - PAD_LEFT - PAD_RIGHT;
+  const PLOT_H = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
+
+  const renderXAxisLabel = (x: number, label: string) => (
+    <text x={x} y={CHART_HEIGHT - 14} textAnchor="middle" className="chart-axis-text">
+      {label.length > 10 ? `${label.slice(0, 9)}…` : label}
+    </text>
+  );
+
+  const renderYAxisGrid = (ticks: number[], scaleY: (val: number) => number) =>
+    ticks.map((tick, i) => {
+      const y = scaleY(tick);
+      return (
+        <g key={i}>
+          <line
+            x1={PAD_LEFT}
+            y1={y}
+            x2={CHART_WIDTH - PAD_RIGHT}
+            y2={y}
+            className="chart-grid"
+          />
+          <text x={PAD_LEFT - 8} y={y + 4} textAnchor="end" className="chart-axis-text">
+            {formatCompact(tick)}
+          </text>
+        </g>
+      );
+    });
+
   if (chart.type === "stacked_bar" && chart.yKeys && chart.yKeys.length >= 2) {
     const keys = chart.yKeys;
     const slicedRows = rows.slice(0, 15);
@@ -297,15 +331,7 @@ export function DataChart({ chart, rows }: DataChartProps) {
       keys.reduce((sum, k) => sum + Math.max(0, Number(row[k] ?? 0)), 0)
     );
     const sMax = Math.max(...totals, 1);
-    const sWidth = 560;
-    const sHeight = 220;
-    const sPadLeft = 52;
-    const sPadRight = 18;
-    const sPadTop = 18;
-    const sPadBottom = 42;
-    const sPlotW = sWidth - sPadLeft - sPadRight;
-    const sPlotH = sHeight - sPadTop - sPadBottom;
-    const sYFor = (v: number) => sPadTop + sPlotH - (v / sMax) * sPlotH;
+    const sYFor = (v: number) => PAD_TOP + PLOT_H - (v / sMax) * PLOT_H;
     const sTicks = [0, sMax / 2, sMax];
 
     return (
@@ -313,22 +339,12 @@ export function DataChart({ chart, rows }: DataChartProps) {
         {chart.title && <div className="chart-title">{chart.title}</div>}
         {renderSeriesLegend(keys)}
         <div className="chart-wrap">
-          <svg viewBox={`0 0 ${sWidth} ${sHeight}`} className="chart-svg">
-            {sTicks.map((tick, i) => {
-              const y = sYFor(tick);
-              return (
-                <g key={i}>
-                  <line x1={sPadLeft} y1={y} x2={sWidth - sPadRight} y2={y} className="chart-grid" />
-                  <text x={sPadLeft - 8} y={y + 4} textAnchor="end" className="chart-axis-text">
-                    {formatCompact(tick)}
-                  </text>
-                </g>
-              );
-            })}
+          <svg viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`} className="chart-svg">
+            {renderYAxisGrid(sTicks, sYFor)}
             {slicedRows.map((row, idx) => {
-              const slotW = sPlotW / slicedRows.length;
+              const slotW = PLOT_W / slicedRows.length;
               const barW = Math.min(36, slotW * 0.62);
-              const x = sPadLeft + idx * slotW + (slotW - barW) / 2;
+              const x = PAD_LEFT + idx * slotW + (slotW - barW) / 2;
               const label = String(row[chart.xKey] ?? "-");
               let acc = 0;
 
@@ -356,9 +372,7 @@ export function DataChart({ chart, rows }: DataChartProps) {
                       />
                     );
                   })}
-                  <text x={x + barW / 2} y={sHeight - 14} textAnchor="middle" className="chart-axis-text">
-                    {label.length > 10 ? `${label.slice(0, 9)}…` : label}
-                  </text>
+                  {renderXAxisLabel(x + barW / 2, label)}
                 </g>
               );
             })}
@@ -381,14 +395,12 @@ export function DataChart({ chart, rows }: DataChartProps) {
     );
   }
 
-  const width = 560;
-  const height = 220;
-  const padLeft = 52;
-  const padRight = 18;
-  const padTop = 18;
-  const padBottom = 42;
-  const plotW = width - padLeft - padRight;
-  const plotH = height - padTop - padBottom;
+  const width = CHART_WIDTH;
+  const height = CHART_HEIGHT;
+  const padLeft = PAD_LEFT;
+  const padTop = PAD_TOP;
+  const plotW = PLOT_W;
+  const plotH = PLOT_H;
 
   const maxVal = Math.max(...points.map((p) => p.value), 0);
   const minVal = Math.min(...points.map((p) => p.value), 0);
@@ -397,48 +409,18 @@ export function DataChart({ chart, rows }: DataChartProps) {
   const yFor = (val: number) => padTop + plotH - ((val - minVal) / range) * plotH;
   const zeroY = yFor(0);
 
-  const renderXAxisLabel = (x: number, label: string) => (
-    <text x={x} y={height - 14} textAnchor="middle" className="chart-axis-text">
-      {label.length > 10 ? `${label.slice(0, 9)}…` : label}
-    </text>
-  );
-
   const yTicks = [minVal, minVal + range / 2, maxVal];
 
   return (
     <div className="chart-card" role="figure" aria-label={chart.title ?? "Data Chart"}>
       {chart.title && <div className="chart-title">{chart.title}</div>}
-      {chart.type === "combo" && chart.yKeys && chart.yKeys.length >= 2 && (
-        <div className="chart-series-legend">
-          <span className="chart-series-legend-item">
-            <span className="chart-pie-swatch" style={{ backgroundColor: "var(--accent)" }} />
-            <span>{chart.yKeys[0]}</span>
-          </span>
-          <span className="chart-series-legend-item">
-            <span className="chart-pie-swatch" style={{ backgroundColor: PIE_COLORS[3] }} />
-            <span>{chart.yKeys[1]}</span>
-          </span>
-        </div>
-      )}
+      {chart.type === "combo" &&
+        chart.yKeys &&
+        chart.yKeys.length >= 2 &&
+        renderSeriesLegend(chart.yKeys.slice(0, 2))}
       <div className="chart-wrap">
         <svg viewBox={`0 0 ${width} ${height}`} className="chart-svg">
-          {yTicks.map((tick, i) => {
-            const y = yFor(tick);
-            return (
-              <g key={i}>
-                <line
-                  x1={padLeft}
-                  y1={y}
-                  x2={width - padRight}
-                  y2={y}
-                  className="chart-grid"
-                />
-                <text x={padLeft - 8} y={y + 4} textAnchor="end" className="chart-axis-text">
-                  {formatCompact(tick)}
-                </text>
-              </g>
-            );
-          })}
+          {renderYAxisGrid(yTicks, yFor)}
 
           {chart.type === "bar" ? (
             points.map((p, idx) => {

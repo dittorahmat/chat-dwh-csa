@@ -7,4 +7,5 @@
 
 ## Verification
 - Run `bun run check` (`bun test apps/api/src && bun run build:web`) before committing.
+- Run `/code-review` or check [CODING_STANDARDS.md](CODING_STANDARDS.md) (e.g., reuse existing helpers like `renderXAxisLabel` and `renderSeriesLegend` in `DataChart.tsx`) before committing.
 - Keep `.gitignore` intact; never stage `node_modules/`, `dist/`, `.env`, `*.tsbuildinfo`, or `.scratch/`.
