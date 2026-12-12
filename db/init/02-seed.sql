@@ -49,3 +49,23 @@ INSERT INTO fact_inventory (tanggal_snapshot, cabang_id, sku_id, stok_tersedia, 
   ('2026-03-05', 2, 5, 620, 150),
   ('2026-03-05', 3, 4, 18, 10),
   ('2026-03-05', 4, 6, 310, 80);
+
+INSERT INTO dim_principal (kode_principal, nama_principal, kategori) VALUES
+  ('PRC-001', 'PT Semen Nusantara Tbk', 'Bahan Bangunan'),
+  ('PRC-002', 'PT Kimia Industri Sejahtera', 'Kimia'),
+  ('PRC-003', 'PT Unilever Indonesia Tbk', 'FMCG'),
+  ('PRC-004', 'PT Warna Agung Jaya', 'Bahan Bangunan')
+ON CONFLICT (kode_principal) DO NOTHING;
+
+INSERT INTO fact_purchasing (tanggal_po, tanggal_terima, cabang_id, principal_id, sku_id, qty_beli, nilai_pembelian) VALUES
+  ('2026-02-20', '2026-02-24', 1, 1, 1, 500, 29000000),
+  ('2026-02-22', '2026-02-28', 1, 4, 2, 100, 12000000),
+  ('2026-02-25', '2026-03-01', 2, 3, 5, 800, 16000000),
+  ('2026-02-26', '2026-03-05', 3, 2, 4, 30, 22500000),
+  ('2026-02-27', '2026-03-03', 4, 3, 6, 400, 12400000);
+
+INSERT INTO fact_aging_ar (tanggal_snapshot, cabang_id, pelanggan_id, belum_jatuh_tempo, aging_1_30, aging_31_60, aging_61_90, aging_gt_90) VALUES
+  ('2026-03-05', 1, 1, 12500000, 4500000, 1200000, 0, 0),
+  ('2026-03-05', 2, 2, 8400000, 3200000, 2100000, 950000, 450000),
+  ('2026-03-05', 3, 3, 15000000, 5000000, 0, 0, 0),
+  ('2026-03-05', 4, 4, 6200000, 2800000, 1500000, 800000, 1100000);

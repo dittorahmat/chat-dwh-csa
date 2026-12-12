@@ -49,6 +49,13 @@ CREATE TABLE IF NOT EXISTS dim_salesman (
   divisi_id INT NOT NULL REFERENCES dim_divisi(divisi_id)
 );
 
+CREATE TABLE IF NOT EXISTS dim_principal (
+  principal_id SERIAL PRIMARY KEY,
+  kode_principal VARCHAR(32) UNIQUE NOT NULL,
+  nama_principal VARCHAR(150) NOT NULL,
+  kategori VARCHAR(50) NOT NULL
+);
+
 -- 3. Fact Tables
 CREATE TABLE IF NOT EXISTS fact_penjualan (
   penjualan_id BIGSERIAL PRIMARY KEY,
@@ -71,6 +78,31 @@ CREATE TABLE IF NOT EXISTS fact_inventory (
   sku_id INT NOT NULL REFERENCES dim_sku(sku_id),
   stok_tersedia INT NOT NULL,
   stok_minimum INT NOT NULL DEFAULT 10
+);
+
+CREATE TABLE IF NOT EXISTS fact_purchasing (
+  purchasing_id BIGSERIAL PRIMARY KEY,
+  tanggal_po DATE NOT NULL,
+  tanggal_terima DATE NOT NULL,
+  cabang_id INT NOT NULL REFERENCES dim_cabang(cabang_id),
+  principal_id INT NOT NULL REFERENCES dim_principal(principal_id),
+  sku_id INT NOT NULL REFERENCES dim_sku(sku_id),
+  qty_beli INT NOT NULL,
+  nilai_pembelian NUMERIC(16, 2) NOT NULL,
+  lead_time_hari INT GENERATED ALWAYS AS (tanggal_terima - tanggal_po) STORED
+);
+
+CREATE TABLE IF NOT EXISTS fact_aging_ar (
+  aging_id BIGSERIAL PRIMARY KEY,
+  tanggal_snapshot DATE NOT NULL,
+  cabang_id INT NOT NULL REFERENCES dim_cabang(cabang_id),
+  pelanggan_id INT NOT NULL REFERENCES dim_pelanggan(pelanggan_id),
+  belum_jatuh_tempo NUMERIC(16, 2) NOT NULL DEFAULT 0,
+  aging_1_30 NUMERIC(16, 2) NOT NULL DEFAULT 0,
+  aging_31_60 NUMERIC(16, 2) NOT NULL DEFAULT 0,
+  aging_61_90 NUMERIC(16, 2) NOT NULL DEFAULT 0,
+  aging_gt_90 NUMERIC(16, 2) NOT NULL DEFAULT 0,
+  total_piutang NUMERIC(16, 2) GENERATED ALWAYS AS (belum_jatuh_tempo + aging_1_30 + aging_31_60 + aging_61_90 + aging_gt_90) STORED
 );
 
 -- 4. Grant read-only permissions to csap_readonly

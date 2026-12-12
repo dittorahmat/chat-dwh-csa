@@ -103,4 +103,44 @@ describe("CSAP DWH API", () => {
     expect(res.status).toBe(400);
     expect(executed).toBe(false);
   });
+
+  it("POST /api/chat forwards conversation history to LLMProvider.generateSQL", async () => {
+    let receivedHistory: unknown[] | undefined;
+    const mockDb: DwhClient = {
+      ping: async () => true,
+      executeQuery: async () => ({
+        rows: [{ nama_cabang: "Cabang Surabaya", total_piutang: "15100000.00" }],
+        columns: ["nama_cabang", "total_piutang"],
+      }),
+    };
+    const mockLlm: LLMProvider = {
+      generateSQL: async (_question, _systemPrompt, history) => {
+        receivedHistory = history;
+        return "SELECT c.nama_cabang, SUM(fa.total_piutang) AS total_piutang FROM fact_aging_ar fa JOIN dim_cabang c ON c.cabang_id = fa.cabang_id WHERE c.nama_cabang ILIKE '%Surabaya%' GROUP BY c.nama_cabang LIMIT 100";
+      },
+      summarizeResult: async () => "Total piutang Cabang Surabaya adalah Rp 15.100.000.",
+    };
+    const app = createApp(mockDb, mockLlm);
+
+    const history = [
+      { role: "user" as const, content: "Tampilkan total piutang per cabang" },
+      {
+        role: "assistant" as const,
+        content: "Berikut total piutang per cabang.",
+        sql: "SELECT c.nama_cabang, SUM(fa.total_piutang) AS total_piutang FROM fact_aging_ar fa JOIN dim_cabang c ON c.cabang_id = fa.cabang_id GROUP BY c.nama_cabang LIMIT 100",
+      },
+    ];
+
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "Filter khusus cabang Surabaya",
+        history,
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(receivedHistory).toEqual(history);
+  });
 });

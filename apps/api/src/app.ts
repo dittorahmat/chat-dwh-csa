@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { createLLMProvider, type LLMProvider } from "./llm/provider";
+import { createLLMProvider, type ChatMessage, type LLMProvider } from "./llm/provider";
 import { SemanticDictionary } from "./semantic/dictionary";
 import { validateSQL } from "./sql/validator";
 
@@ -30,8 +30,11 @@ export function createApp(db: DwhClient, llm?: LLMProvider) {
   });
 
   app.post("/api/chat", async (c) => {
-    const body = await c.req.json<{ message?: string }>().catch(() => ({}));
+    const body = await c.req
+      .json<{ message?: string; history?: ChatMessage[] }>()
+      .catch(() => ({}));
     const message = typeof body?.message === "string" ? body.message.trim() : "";
+    const history = Array.isArray(body?.history) ? body.history : undefined;
 
     if (!message) {
       return c.json({ error: "Message is required" }, 400);
@@ -40,7 +43,7 @@ export function createApp(db: DwhClient, llm?: LLMProvider) {
     try {
       const activeLlm = resolveLlm();
       const systemPrompt = semanticDictionary.buildSystemPrompt();
-      const rawSql = await activeLlm.generateSQL(message, systemPrompt);
+      const rawSql = await activeLlm.generateSQL(message, systemPrompt, history);
 
       const validation = validateSQL(rawSql);
       if (!validation.valid || !validation.sql) {

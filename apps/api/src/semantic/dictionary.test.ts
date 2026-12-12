@@ -12,8 +12,11 @@ describe("SemanticDictionary", () => {
       "dim_sku",
       "dim_pelanggan",
       "dim_salesman",
+      "dim_principal",
       "fact_penjualan",
       "fact_inventory",
+      "fact_purchasing",
+      "fact_aging_ar",
     ];
 
     for (const table of tables) {
@@ -21,7 +24,7 @@ describe("SemanticDictionary", () => {
     }
   });
 
-  it("includes KPI formulas for omzet_bersih, gross_margin, stok_tersedia, and dead_stock", () => {
+  it("includes KPI formulas for omzet_bersih, gross_margin, stok_tersedia, dead_stock, lead_time, and aging_ar", () => {
     const dict = new SemanticDictionary();
     const prompt = dict.buildSystemPrompt();
 
@@ -29,6 +32,8 @@ describe("SemanticDictionary", () => {
     expect(prompt).toContain("gross_margin");
     expect(prompt).toContain("stok_tersedia");
     expect(prompt).toContain("dead_stock");
+    expect(prompt).toContain("lead_time");
+    expect(prompt).toContain("aging_ar");
   });
 
   it("includes few-shot Indonesian and mixed ID-EN SQL examples", () => {

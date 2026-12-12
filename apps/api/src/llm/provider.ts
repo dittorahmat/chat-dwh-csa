@@ -1,7 +1,17 @@
 import { GeminiProvider } from "./gemini";
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  sql?: string;
+}
+
 export interface LLMProvider {
-  generateSQL(question: string, systemPrompt: string): Promise<string>;
+  generateSQL(
+    question: string,
+    systemPrompt: string,
+    history?: ChatMessage[]
+  ): Promise<string>;
   summarizeResult(
     question: string,
     sql: string,

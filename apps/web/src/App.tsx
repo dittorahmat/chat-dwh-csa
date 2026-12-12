@@ -41,11 +41,19 @@ export default function App() {
     setInput("");
     setLoading(true);
 
+    const history = messages
+      .filter((m) => m.id !== "welcome" && !m.id.startsWith("e-"))
+      .map((m) => ({
+        role: m.role,
+        content: m.text,
+        ...(m.sql ? { sql: m.sql } : {}),
+      }));
+
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: trimmed }),
+        body: JSON.stringify({ message: trimmed, history }),
       });
       const body = await res.json();
       if (!res.ok) {
