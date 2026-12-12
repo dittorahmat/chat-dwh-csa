@@ -5,6 +5,7 @@
     "apps/*"
   ],
   "scripts": {
+    "dev": "bun run --parallel dev:api dev:web",
     "dev:api": "bun run --filter @csap/api dev",
     "dev:web": "bun run --filter @csap/web dev",
     "build:web": "bun run --filter @csap/web build",
