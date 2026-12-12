@@ -347,3 +347,84 @@ body {
   font-size: 12px;
   color: var(--text);
 }
+
+.chart-pie-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.chart-pie-svg {
+  width: 190px;
+  height: 190px;
+  flex-shrink: 0;
+}
+
+.chart-pie-slice {
+  cursor: pointer;
+  stroke: var(--surface);
+  stroke-width: 1.5;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  transform-origin: center;
+}
+
+.chart-pie-slice.active {
+  opacity: 0.85;
+}
+
+.chart-pie-center-value {
+  fill: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.chart-pie-center-label {
+  fill: var(--text-muted);
+  font-size: 10px;
+}
+
+.chart-pie-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chart-pie-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.chart-pie-legend-item.active {
+  background: var(--border);
+}
+
+.chart-pie-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.chart-pie-legend-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-pie-legend-pct {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}

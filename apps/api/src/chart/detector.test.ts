@@ -59,4 +59,43 @@ describe("detectChart", () => {
       title: "net_sales by periode",
     });
   });
+
+  test("returns pie chart when question mentions pie/donat/donut/proporsi/persentase", () => {
+    const columns = ["cabang", "omzet_bersih"];
+    const rows = [
+      { cabang: "Jakarta", omzet_bersih: 1200000 },
+      { cabang: "Bandung", omzet_bersih: 850000 },
+    ];
+
+    for (const q of [
+      "Tampilkan pie chart omzet per cabang",
+      "Buat grafik DONAT omzet",
+      "Show donut chart",
+      "Proporsi omzet tiap cabang",
+      "Persentase penjualan per cabang",
+    ]) {
+      expect(detectChart(columns, rows, q)).toEqual({
+        type: "pie",
+        xKey: "cabang",
+        yKey: "omzet_bersih",
+        title: "omzet_bersih by cabang",
+      });
+    }
+  });
+
+  test("returns null for pie keyword when data is insufficient", () => {
+    expect(
+      detectChart(["cabang", "omzet"], [{ cabang: "Jakarta", omzet: 100 }], "pie chart")
+    ).toBeNull();
+    expect(
+      detectChart(
+        ["cabang", "kota"],
+        [
+          { cabang: "JKT-01", kota: "Jakarta" },
+          { cabang: "BDG-01", kota: "Bandung" },
+        ],
+        "proporsi cabang"
+      )
+    ).toBeNull();
+  });
 });

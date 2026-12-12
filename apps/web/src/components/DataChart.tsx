@@ -1,10 +1,54 @@
 import { useState } from "react";
 
 export interface ChartConfig {
-  type: "bar" | "line";
+  type: "bar" | "line" | "pie";
   xKey: string;
   yKey: string;
   title?: string;
+}
+
+const PIE_COLORS = [
+  "#2563eb",
+  "#0891b2",
+  "#16a34a",
+  "#d97706",
+  "#dc2626",
+  "#7c3aed",
+  "#db2777",
+  "#4f46e5",
+  "#0d9488",
+  "#ea580c",
+];
+
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy + r * Math.sin(rad),
+  };
+}
+
+function describeDonutArc(
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+  startAngle: number,
+  endAngle: number
+): string {
+  const outerStart = polarToCartesian(cx, cy, outerR, endAngle);
+  const outerEnd = polarToCartesian(cx, cy, outerR, startAngle);
+  const innerStart = polarToCartesian(cx, cy, innerR, endAngle);
+  const innerEnd = polarToCartesian(cx, cy, innerR, startAngle);
+  const largeArc = endAngle - startAngle <= 180 ? "0" : "1";
+
+  return [
+    `M ${outerStart.x} ${outerStart.y}`,
+    `A ${outerR} ${outerR} 0 ${largeArc} 0 ${outerEnd.x} ${outerEnd.y}`,
+    `L ${innerEnd.x} ${innerEnd.y}`,
+    `A ${innerR} ${innerR} 0 ${largeArc} 1 ${innerStart.x} ${innerStart.y}`,
+    "Z",
+  ].join(" ");
 }
 
 interface DataChartProps {
@@ -37,6 +81,102 @@ export function DataChart({ chart, rows }: DataChartProps) {
 
   if (points.length < 2) {
     return null;
+  }
+
+  if (chart.type === "pie") {
+    const positivePoints = points.map((p) => ({
+      ...p,
+      value: Math.max(0, p.value),
+    }));
+    const total = positivePoints.reduce((sum, p) => sum + p.value, 0);
+    if (total <= 0) {
+      return null;
+    }
+
+    const size = 220;
+    const cx = size / 2;
+    const cy = size / 2;
+    const outerR = 88;
+    const innerR = 46;
+
+    let currentAngle = 0;
+    const slices = positivePoints.map((p, idx) => {
+      const pct = (p.value / total) * 100;
+      const sweep = (p.value / total) * 360;
+      const startAngle = currentAngle;
+      const endAngle = currentAngle + Math.min(sweep, 359.999);
+      currentAngle += sweep;
+      return {
+        ...p,
+        pct,
+        color: PIE_COLORS[idx % PIE_COLORS.length],
+        path: describeDonutArc(cx, cy, outerR, innerR, startAngle, endAngle),
+      };
+    });
+
+    const activeSlice = hoveredIdx !== null ? slices[hoveredIdx] : null;
+
+    return (
+      <div className="chart-card" role="figure" aria-label={chart.title ?? "Data Chart"}>
+        {chart.title && <div className="chart-title">{chart.title}</div>}
+        <div className="chart-pie-layout">
+          <svg viewBox={`0 0 ${size} ${size}`} className="chart-pie-svg">
+            {slices.map((slice, idx) => {
+              const isHovered = hoveredIdx === idx;
+              return (
+                <path
+                  key={idx}
+                  d={slice.path}
+                  fill={slice.color}
+                  className={`chart-pie-slice ${isHovered ? "active" : ""}`}
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                />
+              );
+            })}
+            <text x={cx} y={cy - 2} textAnchor="middle" className="chart-pie-center-value">
+              {activeSlice ? `${activeSlice.pct.toFixed(1)}%` : `${slices.length} items`}
+            </text>
+            <text x={cx} y={cy + 14} textAnchor="middle" className="chart-pie-center-label">
+              {activeSlice
+                ? activeSlice.label.length > 12
+                  ? `${activeSlice.label.slice(0, 11)}…`
+                  : activeSlice.label
+                : formatCompact(total)}
+            </text>
+          </svg>
+
+          <ul className="chart-pie-legend">
+            {slices.map((slice, idx) => {
+              const isHovered = hoveredIdx === idx;
+              return (
+                <li
+                  key={idx}
+                  className={`chart-pie-legend-item ${isHovered ? "active" : ""}`}
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                >
+                  <span
+                    className="chart-pie-swatch"
+                    style={{ backgroundColor: slice.color }}
+                  />
+                  <span className="chart-pie-legend-label">{slice.label}</span>
+                  <span className="chart-pie-legend-pct">{slice.pct.toFixed(1)}%</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        {activeSlice && (
+          <div className="chart-tooltip">
+            <span>{activeSlice.label}:</span>{" "}
+            <strong>
+              {formatFull(activeSlice.value)} ({activeSlice.pct.toFixed(1)}%)
+            </strong>
+          </div>
+        )}
+      </div>
+    );
   }
 
   const width = 560;

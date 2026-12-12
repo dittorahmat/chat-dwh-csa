@@ -56,7 +56,7 @@ export function createApp(db: DwhClient, llm?: LLMProvider) {
 
       const { rows, columns } = await db.executeQuery(validation.sql);
       const answer = await activeLlm.summarizeResult(message, validation.sql, rows);
-      const chart = detectChart(columns, rows);
+      const chart = detectChart(columns, rows, message);
 
       return c.json({
         answer,

@@ -1,11 +1,14 @@
+export type ChartType = "bar" | "line" | "pie";
+
 export interface ChartRecommendation {
-  type: "bar" | "line";
+  type: ChartType;
   xKey: string;
   yKey: string;
   title?: string;
 }
 
 const DATE_LIKE_PATTERN = /^(bulan|tanggal|periode|date|month|tahun|year|minggu|week|tgl)$/i;
+const PIE_KEYWORD_PATTERN = /\b(pie|donat|donut|proporsi|persentase)\b/i;
 
 function isNumericValue(val: unknown): boolean {
   if (typeof val === "number") {
@@ -43,12 +46,13 @@ function looksLikeDateColumn(col: string): boolean {
 }
 
 /**
- * Recommends a bar or line chart when query results have at least 2 rows,
+ * Recommends a bar, line, or pie chart when query results have at least 2 rows,
  * 2 columns, and a numeric Y column.
  */
 export function detectChart(
   columns: string[],
-  rows: Record<string, unknown>[]
+  rows: Record<string, unknown>[],
+  question?: string
 ): ChartRecommendation | null {
   if (rows.length < 2 || columns.length < 2) {
     return null;
@@ -67,7 +71,12 @@ export function detectChart(
     return null;
   }
 
-  const type: "bar" | "line" = looksLikeDateColumn(xKey) ? "line" : "bar";
+  const type: ChartType =
+    question && PIE_KEYWORD_PATTERN.test(question)
+      ? "pie"
+      : looksLikeDateColumn(xKey)
+        ? "line"
+        : "bar";
 
   return {
     type,
