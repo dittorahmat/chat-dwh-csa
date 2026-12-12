@@ -20,6 +20,24 @@ export interface LLMProvider {
   ): Promise<string>;
 }
 
+export function formatHistoryEntry(msg: ChatMessage): string {
+  return msg.role === "assistant" && msg.sql
+    ? `SQL: ${msg.sql}\nRingkasan: ${msg.content}`
+    : msg.content;
+}
+
+export function buildSummarizePrompt(
+  question: string,
+  sql: string,
+  rows: Record<string, unknown>[]
+): { systemPrompt: string; userPrompt: string } {
+  const systemPrompt =
+    "Anda adalah analis data bisnis PT CSAP. Rangkum hasil query Data Warehouse berikut dalam Bahasa Indonesia yang ringkas, jelas, dan akurat berdasarkan data yang diberikan. Jangan mengarang angka yang tidak ada di data.";
+  const sampleRows = rows.slice(0, 20);
+  const userPrompt = `Pertanyaan user: ${question}\nSQL yang dijalankan: ${sql}\nJumlah baris: ${rows.length}\nData (maks 20 baris pertama): ${JSON.stringify(sampleRows)}`;
+  return { systemPrompt, userPrompt };
+}
+
 export function createLLMProvider(
   env: Record<string, string | undefined> = process.env
 ): LLMProvider {

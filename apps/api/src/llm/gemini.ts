@@ -1,4 +1,9 @@
-import type { ChatMessage, LLMProvider } from "./provider";
+import {
+  buildSummarizePrompt,
+  formatHistoryEntry,
+  type ChatMessage,
+  type LLMProvider,
+} from "./provider";
 
 export interface GeminiProviderOptions {
   apiKey: string;
@@ -61,14 +66,7 @@ export class GeminiProvider implements LLMProvider {
     const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> =
       history.map((msg) => ({
         role: msg.role === "assistant" ? "model" : "user",
-        parts: [
-          {
-            text:
-              msg.role === "assistant" && msg.sql
-                ? `SQL: ${msg.sql}\nRingkasan: ${msg.content}`
-                : msg.content,
-          },
-        ],
+        parts: [{ text: formatHistoryEntry(msg) }],
       }));
     contents.push({ role: "user", parts: [{ text: question }] });
     return this.callGemini(systemPrompt, contents);
@@ -79,10 +77,7 @@ export class GeminiProvider implements LLMProvider {
     sql: string,
     rows: Record<string, unknown>[]
   ): Promise<string> {
-    const systemPrompt =
-      "Anda adalah analis data bisnis PT CSAP. Rangkum hasil query Data Warehouse berikut dalam Bahasa Indonesia yang ringkas, jelas, dan akurat berdasarkan data yang diberikan. Jangan mengarang angka yang tidak ada di data.";
-    const sampleRows = rows.slice(0, 20);
-    const userPrompt = `Pertanyaan user: ${question}\nSQL yang dijalankan: ${sql}\nJumlah baris: ${rows.length}\nData (maks 20 baris pertama): ${JSON.stringify(sampleRows)}`;
+    const { systemPrompt, userPrompt } = buildSummarizePrompt(question, sql, rows);
     return this.callGemini(systemPrompt, [{ role: "user", parts: [{ text: userPrompt }] }]);
   }
 }

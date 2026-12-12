@@ -55,6 +55,12 @@ export function DataChart({ chart, rows }: DataChartProps) {
   const yFor = (val: number) => padTop + plotH - ((val - minVal) / range) * plotH;
   const zeroY = yFor(0);
 
+  const renderXAxisLabel = (x: number, label: string) => (
+    <text x={x} y={height - 14} textAnchor="middle" className="chart-axis-text">
+      {label.length > 10 ? `${label.slice(0, 9)}…` : label}
+    </text>
+  );
+
   const yTicks = [minVal, minVal + range / 2, maxVal];
 
   return (
@@ -104,14 +110,7 @@ export function DataChart({ chart, rows }: DataChartProps) {
                     rx={4}
                     className={`chart-bar ${isHovered ? "active" : ""}`}
                   />
-                  <text
-                    x={x + barW / 2}
-                    y={height - 14}
-                    textAnchor="middle"
-                    className="chart-axis-text"
-                  >
-                    {p.label.length > 10 ? `${p.label.slice(0, 9)}…` : p.label}
-                  </text>
+                  {renderXAxisLabel(x + barW / 2, p.label)}
                 </g>
               );
             })
@@ -140,14 +139,7 @@ export function DataChart({ chart, rows }: DataChartProps) {
                     className="chart-item"
                   >
                     <circle cx={x} cy={y} r={isHovered ? 6 : 4} className="chart-dot" />
-                    <text
-                      x={x}
-                      y={height - 14}
-                      textAnchor="middle"
-                      className="chart-axis-text"
-                    >
-                      {p.label.length > 10 ? `${p.label.slice(0, 9)}…` : p.label}
-                    </text>
+                    {renderXAxisLabel(x, p.label)}
                   </g>
                 );
               })}
