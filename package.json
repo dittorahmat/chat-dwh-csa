@@ -8,6 +8,7 @@
     "dev:api": "bun run --filter @csap/api dev",
     "dev:web": "bun run --filter @csap/web dev",
     "build:web": "bun run --filter @csap/web build",
-    "test": "bun test apps/api/src"
+    "test": "bun test apps/api/src",
+    "check": "bun test apps/api/src && bun run build:web"
   }
 }
