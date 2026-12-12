@@ -1,19 +1,23 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { createLLMProvider, type LLMProvider } from "./llm/provider";
+import { SemanticDictionary } from "./semantic/dictionary";
+import { validateSQL } from "./sql/validator";
 
-export interface DwhSummaryRow {
-  nama_divisi: string;
-  total_omzet_bersih: string;
-  total_retur: string;
+export interface QueryResult {
+  rows: Record<string, unknown>[];
+  columns: string[];
 }
 
 export interface DwhClient {
   ping(): Promise<boolean>;
-  querySummary(question: string): Promise<DwhSummaryRow[]>;
+  executeQuery(sql: string): Promise<QueryResult>;
 }
 
-export function createApp(db: DwhClient) {
+export function createApp(db: DwhClient, llm?: LLMProvider) {
   const app = new Hono();
+  const semanticDictionary = new SemanticDictionary();
+  const resolveLlm = () => llm ?? createLLMProvider();
 
   app.use("/api/*", cors());
 
@@ -34,24 +38,30 @@ export function createApp(db: DwhClient) {
     }
 
     try {
-      const rows = await db.querySummary(message);
-      const summaryText =
-        rows.length > 0
-          ? rows
-              .map(
-                (r) =>
-                  `${r.nama_divisi}: Omzet Bersih Rp ${Number(r.total_omzet_bersih).toLocaleString("id-ID")} (Retur Rp ${Number(r.total_retur).toLocaleString("id-ID")})`
-              )
-              .join("\n")
-          : "Tidak ada data penjualan yang ditemukan.";
+      const activeLlm = resolveLlm();
+      const systemPrompt = semanticDictionary.buildSystemPrompt();
+      const rawSql = await activeLlm.generateSQL(message, systemPrompt);
+
+      const validation = validateSQL(rawSql);
+      if (!validation.valid || !validation.sql) {
+        return c.json(
+          { error: validation.error ?? "Generated SQL is not allowed" },
+          400
+        );
+      }
+
+      const { rows, columns } = await db.executeQuery(validation.sql);
+      const answer = await activeLlm.summarizeResult(message, validation.sql, rows);
 
       return c.json({
-        reply: `Ringkasan DWH PT CSAP:\n${summaryText}`,
-        data: rows,
+        answer,
+        sql: validation.sql,
+        rows,
+        columns,
       });
     } catch (err) {
-      const detail = err instanceof Error ? err.message : "Unknown database error";
-      return c.json({ error: "Failed to query DWH", detail }, 500);
+      const detail = err instanceof Error ? err.message : "Unknown error";
+      return c.json({ error: "Failed to process DWH query", detail }, 500);
     }
   });
 

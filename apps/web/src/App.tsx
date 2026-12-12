@@ -1,16 +1,12 @@
 import { FormEvent, useEffect, useState } from "react";
 
-interface DwhRow {
-  nama_divisi: string;
-  total_omzet_bersih: string;
-  total_retur: string;
-}
-
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
-  data?: DwhRow[];
+  sql?: string;
+  columns?: string[];
+  rows?: Record<string, unknown>[];
 }
 
 export default function App() {
@@ -61,8 +57,10 @@ export default function App() {
         {
           id: `a-${Date.now()}`,
           role: "assistant",
-          text: body.reply,
-          data: body.data,
+          text: body.answer ?? "",
+          sql: body.sql,
+          columns: body.columns,
+          rows: body.rows,
         },
       ]);
     } catch (err) {
@@ -104,25 +102,35 @@ export default function App() {
           {messages.map((m) => (
             <div key={m.id} className={`msg ${m.role}`}>
               <div>{m.text}</div>
-              {m.data && m.data.length > 0 && (
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Divisi</th>
-                      <th>Omzet Bersih</th>
-                      <th>Retur</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {m.data.map((row) => (
-                      <tr key={row.nama_divisi}>
-                        <td>{row.nama_divisi}</td>
-                        <td>Rp {Number(row.total_omzet_bersih).toLocaleString("id-ID")}</td>
-                        <td>Rp {Number(row.total_retur).toLocaleString("id-ID")}</td>
+              {m.rows && m.rows.length > 0 && m.columns && m.columns.length > 0 && (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        {m.columns.map((col) => (
+                          <th key={col}>{col}</th>
+                        ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {m.rows.map((row, idx) => (
+                        <tr key={idx}>
+                          {m.columns!.map((col) => (
+                            <td key={col}>{String(row[col] ?? "-")}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {m.sql && (
+                <details className="sql-accordion">
+                  <summary>Lihat SQL</summary>
+                  <pre className="sql-code">
+                    <code>{m.sql}</code>
+                  </pre>
+                </details>
               )}
             </div>
           ))}

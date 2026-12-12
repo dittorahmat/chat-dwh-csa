@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import type { DwhClient, DwhSummaryRow } from "./app";
+import type { DwhClient, QueryResult } from "./app";
 
 const connectionString =
   process.env.DATABASE_URL ??
@@ -17,18 +17,12 @@ export const pgDwhClient: DwhClient = {
     }
   },
 
-  async querySummary(_question: string): Promise<DwhSummaryRow[]> {
-    const sql = `
-      SELECT
-        d.nama_divisi,
-        COALESCE(SUM(f.omzet_bersih), 0)::TEXT AS total_omzet_bersih,
-        COALESCE(SUM(f.retur_penjualan), 0)::TEXT AS total_retur
-      FROM dim_divisi d
-      LEFT JOIN fact_penjualan f ON f.divisi_id = d.divisi_id
-      GROUP BY d.nama_divisi
-      ORDER BY SUM(f.omzet_bersih) DESC NULLS LAST;
-    `;
-    const res = await pool.query<DwhSummaryRow>(sql);
-    return res.rows;
+  async executeQuery(sql: string): Promise<QueryResult> {
+    const res = await pool.query<Record<string, unknown>>(sql);
+    const columns = res.fields.map((f) => f.name);
+    return {
+      rows: res.rows,
+      columns,
+    };
   },
 };

@@ -1,13 +1,19 @@
 import { describe, expect, it } from "bun:test";
 import { createApp, type DwhClient } from "./app";
+import type { LLMProvider } from "./llm/provider";
+
+const noopLlm: LLMProvider = {
+  generateSQL: async () => "SELECT 1 LIMIT 1",
+  summarizeResult: async () => "Ringkasan",
+};
 
 describe("CSAP DWH API", () => {
   it("GET /api/health returns 200 and ok when database is reachable", async () => {
     const mockDb: DwhClient = {
       ping: async () => true,
-      querySummary: async () => [],
+      executeQuery: async () => ({ rows: [], columns: [] }),
     };
-    const app = createApp(mockDb);
+    const app = createApp(mockDb, noopLlm);
 
     const res = await app.request("/api/health");
     expect(res.status).toBe(200);
@@ -18,9 +24,9 @@ describe("CSAP DWH API", () => {
   it("GET /api/health returns 503 when database is unreachable", async () => {
     const mockDb: DwhClient = {
       ping: async () => false,
-      querySummary: async () => [],
+      executeQuery: async () => ({ rows: [], columns: [] }),
     };
-    const app = createApp(mockDb);
+    const app = createApp(mockDb, noopLlm);
 
     const res = await app.request("/api/health");
     expect(res.status).toBe(503);
@@ -31,9 +37,9 @@ describe("CSAP DWH API", () => {
   it("POST /api/chat returns 400 when message is missing or empty", async () => {
     const mockDb: DwhClient = {
       ping: async () => true,
-      querySummary: async () => [],
+      executeQuery: async () => ({ rows: [], columns: [] }),
     };
-    const app = createApp(mockDb);
+    const app = createApp(mockDb, noopLlm);
 
     const res = await app.request("/api/chat", {
       method: "POST",
@@ -43,24 +49,58 @@ describe("CSAP DWH API", () => {
     expect(res.status).toBe(400);
   });
 
-  it("POST /api/chat queries DWH and returns structured response", async () => {
+  it("POST /api/chat runs Text-to-SQL pipeline and returns { answer, sql, rows, columns }", async () => {
     const mockRows = [
-      { nama_divisi: "Bahan Bangunan", total_omzet_bersih: "20510000.00", total_retur: "340000.00" },
+      { nama_divisi: "Bahan Bangunan", total_omzet_bersih: "20510000.00" },
     ];
     const mockDb: DwhClient = {
       ping: async () => true,
-      querySummary: async () => mockRows,
+      executeQuery: async () => ({
+        rows: mockRows,
+        columns: ["nama_divisi", "total_omzet_bersih"],
+      }),
     };
-    const app = createApp(mockDb);
+    const mockLlm: LLMProvider = {
+      generateSQL: async () =>
+        "SELECT d.nama_divisi, SUM(f.omzet_bersih) AS total_omzet_bersih FROM fact_penjualan f JOIN dim_divisi d ON d.divisi_id = f.divisi_id GROUP BY d.nama_divisi",
+      summarizeResult: async () => "Divisi Bahan Bangunan mencatat omzet bersih Rp 20.510.000.",
+    };
+    const app = createApp(mockDb, mockLlm);
 
     const res = await app.request("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: "Tampilkan ringkasan omzet bersih per divisi" }),
+      body: JSON.stringify({ message: "Tampilkan omzet bersih per divisi" }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.reply).toContain("Bahan Bangunan");
-    expect(body.data).toEqual(mockRows);
+    expect(body.answer).toContain("Bahan Bangunan");
+    expect(body.sql).toContain("LIMIT 100");
+    expect(body.rows).toEqual(mockRows);
+    expect(body.columns).toEqual(["nama_divisi", "total_omzet_bersih"]);
+  });
+
+  it("POST /api/chat rejects unsafe non-SELECT SQL without executing query", async () => {
+    let executed = false;
+    const mockDb: DwhClient = {
+      ping: async () => true,
+      executeQuery: async () => {
+        executed = true;
+        return { rows: [], columns: [] };
+      },
+    };
+    const unsafeLlm: LLMProvider = {
+      generateSQL: async () => "DROP TABLE fact_penjualan",
+      summarizeResult: async () => "",
+    };
+    const app = createApp(mockDb, unsafeLlm);
+
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Hapus semua data penjualan" }),
+    });
+    expect(res.status).toBe(400);
+    expect(executed).toBe(false);
   });
 });
