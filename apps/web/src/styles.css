@@ -157,6 +157,48 @@ body {
   background: var(--surface);
 }
 
+.preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+}
+
+.preset-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.preset-chip:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.preset-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.preset-tag {
+  font-weight: 600;
+  color: var(--accent);
+}
+
 .composer input {
   flex: 1;
   padding: 10px 12px;

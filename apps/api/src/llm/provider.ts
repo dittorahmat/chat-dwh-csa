@@ -1,4 +1,5 @@
 import { GeminiProvider } from "./gemini";
+import { OpenAICompatibleProvider } from "./openai-compatible";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -31,6 +32,14 @@ export function createLLMProvider(
     }
     const model = env.GEMINI_MODEL ?? "gemini-2.5-flash";
     return new GeminiProvider({ apiKey, model });
+  }
+
+  if (providerName === "openai-compatible" || providerName === "on-premise") {
+    return new OpenAICompatibleProvider({
+      baseUrl: env.LLM_BASE_URL ?? "http://localhost:11434/v1",
+      apiKey: env.LLM_API_KEY ?? "ollama",
+      model: env.LLM_MODEL ?? "qwen2.5-coder:14b",
+    });
   }
 
   throw new Error(`Unsupported LLM_PROVIDER: ${providerName}`);

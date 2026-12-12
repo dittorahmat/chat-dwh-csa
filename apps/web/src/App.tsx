@@ -11,6 +11,15 @@ interface ChatMessage {
   chart?: ChartConfig | null;
 }
 
+const PRESET_QUESTIONS = [
+  { label: "Bahan Bangunan", query: "Omzet bersih divisi Bahan Bangunan per cabang" },
+  { label: "Kimia", query: "Top 5 produk Kimia dengan gross margin tertinggi" },
+  { label: "FMCG", query: "Tren omzet bulanan divisi FMCG" },
+  { label: "Dead Stock", query: "Daftar barang dead stock lebih dari 90 hari" },
+  { label: "Aging AR", query: "Piutang jatuh tempo (Aging AR) per cabang" },
+  { label: "Purchasing", query: "Rata-rata lead time supplier bulan ini" },
+];
+
 export default function App() {
   const [health, setHealth] = useState<"checking" | "ok" | "err">("checking");
   const [input, setInput] = useState("");
@@ -29,9 +38,8 @@ export default function App() {
       .catch(() => setHealth("err"));
   }, []);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const trimmed = input.trim();
+  async function sendQuestion(questionText: string) {
+    const trimmed = questionText.trim();
     if (!trimmed || loading) return;
 
     const userMsg: ChatMessage = {
@@ -87,6 +95,11 @@ export default function App() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    void sendQuestion(input);
   }
 
   return (
@@ -147,6 +160,22 @@ export default function App() {
                 </details>
               )}
             </div>
+          ))}
+        </div>
+
+        <div className="preset-bar" aria-label="Contoh pertanyaan demo">
+          {PRESET_QUESTIONS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              className="preset-chip"
+              disabled={loading}
+              onClick={() => void sendQuestion(preset.query)}
+              title={preset.query}
+            >
+              <span className="preset-tag">{preset.label}</span>
+              <span>{preset.query}</span>
+            </button>
           ))}
         </div>
 

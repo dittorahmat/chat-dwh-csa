@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { createLLMProvider } from "./provider";
 import { GeminiProvider } from "./gemini";
+import { OpenAICompatibleProvider } from "./openai-compatible";
 
 describe("LLMProvider & GeminiProvider", () => {
   it("createLLMProvider throws when GEMINI_API_KEY is missing", () => {
@@ -116,5 +117,100 @@ describe("LLMProvider & GeminiProvider", () => {
     expect(capturedBody.contents?.[1]?.parts[0]?.text).toContain("SELECT nama_toko FROM dim_pelanggan LIMIT 100");
     expect(capturedBody.contents?.[2]?.role).toBe("user");
     expect(capturedBody.contents?.[2]?.parts[0]?.text).toBe("Filter khusus cabang Surabaya");
+  });
+});
+
+describe("OpenAICompatibleProvider", () => {
+  it("createLLMProvider returns OpenAICompatibleProvider for openai-compatible and on-premise", () => {
+    const p1 = createLLMProvider({
+      LLM_PROVIDER: "openai-compatible",
+      LLM_BASE_URL: "http://localhost:11434/v1",
+      LLM_MODEL: "qwen2.5-coder:14b",
+      LLM_API_KEY: "ollama",
+    });
+    expect(p1).toBeInstanceOf(OpenAICompatibleProvider);
+
+    const p2 = createLLMProvider({
+      LLM_PROVIDER: "on-premise",
+    });
+    expect(p2).toBeInstanceOf(OpenAICompatibleProvider);
+  });
+
+  it("generateSQL sends OpenAI-compatible chat/completions request with history and returns SQL", async () => {
+    let capturedUrl = "";
+    let capturedHeaders: Record<string, string> = {};
+    let capturedBody: {
+      model?: string;
+      messages?: Array<{ role: string; content: string }>;
+    } = {};
+
+    const mockFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      capturedUrl = String(url);
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      capturedBody = JSON.parse(String(init?.body ?? "{}"));
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: "SELECT nama_divisi FROM dim_divisi LIMIT 10",
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: "http://localhost:11434/v1/",
+      apiKey: "ollama",
+      model: "qwen2.5-coder:14b",
+      fetchFn: mockFetch,
+    });
+
+    const sql = await provider.generateSQL("Filter Surabaya", "SCHEMA PROMPT", [
+      { role: "user", content: "Tampilkan pelanggan" },
+      { role: "assistant", content: "Berikut daftar.", sql: "SELECT * FROM dim_pelanggan LIMIT 10" },
+    ]);
+
+    expect(capturedUrl).toBe("http://localhost:11434/v1/chat/completions");
+    expect(capturedHeaders["Authorization"]).toBe("Bearer ollama");
+    expect(capturedBody.model).toBe("qwen2.5-coder:14b");
+    expect(capturedBody.messages?.length).toBe(4);
+    expect(capturedBody.messages?.[0]).toEqual({ role: "system", content: "SCHEMA PROMPT" });
+    expect(capturedBody.messages?.[1]).toEqual({ role: "user", content: "Tampilkan pelanggan" });
+    expect(capturedBody.messages?.[2]?.role).toBe("assistant");
+    expect(capturedBody.messages?.[2]?.content).toContain("SELECT * FROM dim_pelanggan LIMIT 10");
+    expect(capturedBody.messages?.[3]).toEqual({ role: "user", content: "Filter Surabaya" });
+    expect(sql).toBe("SELECT nama_divisi FROM dim_divisi LIMIT 10");
+  });
+
+  it("summarizeResult summarizes query rows in Indonesian", async () => {
+    const mockFetch = (async () => {
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: "Total omzet Bahan Bangunan mencapai Rp 1,2 miliar.",
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const provider = new OpenAICompatibleProvider({
+      fetchFn: mockFetch,
+    });
+
+    const summary = await provider.summarizeResult(
+      "Berapa omzet Bahan Bangunan?",
+      "SELECT omzet FROM fact_penjualan LIMIT 10",
+      [{ omzet: 1200000000 }]
+    );
+    expect(summary).toContain("1,2 miliar");
   });
 });
