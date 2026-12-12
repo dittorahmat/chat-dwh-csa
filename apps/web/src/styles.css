@@ -428,3 +428,42 @@ body {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+
+.chart-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chart-kpi-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.chart-kpi-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.chart-series-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.chart-series-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.chart-area-fill {
+  fill: var(--accent);
+  opacity: 0.16;
+}

@@ -2,10 +2,24 @@ import { describe, expect, test } from "bun:test";
 import { detectChart } from "./detector";
 
 describe("detectChart", () => {
-  test("returns null when rows.length < 2 or columns.length < 2", () => {
-    expect(detectChart(["cabang", "omzet"], [{ cabang: "Jakarta", omzet: 100 }])).toBeNull();
+  test("returns null when rows is empty, columns.length < 2 with multiple rows, or no numeric column", () => {
     expect(detectChart(["total_omzet"], [{ total_omzet: 500 }, { total_omzet: 600 }])).toBeNull();
     expect(detectChart([], [])).toBeNull();
+  });
+
+  test("returns kpi chart when rows.length === 1 and at least 1 numeric column exists", () => {
+    expect(detectChart(["cabang", "omzet"], [{ cabang: "Jakarta", omzet: 100 }])).toEqual({
+      type: "kpi",
+      xKey: "cabang",
+      yKey: "omzet",
+      title: "omzet by cabang",
+    });
+    expect(detectChart(["total_omzet"], [{ total_omzet: 5000000 }])).toEqual({
+      type: "kpi",
+      xKey: "total_omzet",
+      yKey: "total_omzet",
+      title: "total_omzet",
+    });
   });
 
   test("returns null when no numeric column exists", () => {
@@ -85,9 +99,6 @@ describe("detectChart", () => {
 
   test("returns null for pie keyword when data is insufficient", () => {
     expect(
-      detectChart(["cabang", "omzet"], [{ cabang: "Jakarta", omzet: 100 }], "pie chart")
-    ).toBeNull();
-    expect(
       detectChart(
         ["cabang", "kota"],
         [
@@ -97,5 +108,97 @@ describe("detectChart", () => {
         "proporsi cabang"
       )
     ).toBeNull();
+  });
+
+  test("returns stacked_bar when >= 2 numeric cols and question matches stacked/tumpuk/komposisi/aging", () => {
+    const columns = ["cabang", "bucket_0_30", "bucket_31_60", "bucket_61_90"];
+    const rows = [
+      { cabang: "Jakarta", bucket_0_30: 100, bucket_31_60: 50, bucket_61_90: 20 },
+      { cabang: "Bandung", bucket_0_30: 80, bucket_31_60: 30, bucket_61_90: 10 },
+    ];
+    for (const q of [
+      "Tampilkan aging piutang per cabang",
+      "Grafik stacked bar",
+      "Komposisi piutang",
+      "Diagram tumpuk penjualan",
+    ]) {
+      expect(detectChart(columns, rows, q)).toEqual({
+        type: "stacked_bar",
+        xKey: "cabang",
+        yKey: "bucket_0_30",
+        yKeys: ["bucket_0_30", "bucket_31_60", "bucket_61_90"],
+        title: "bucket_0_30 by cabang",
+      });
+    }
+  });
+
+  test("returns combo when >= 2 numeric cols and question matches combo/gabungan/vs/bandingkan", () => {
+    const columns = ["bulan", "omzet", "target", "margin"];
+    const rows = [
+      { bulan: "2026-01", omzet: 1000, target: 900, margin: 15 },
+      { bulan: "2026-02", omzet: 1200, target: 1100, margin: 18 },
+    ];
+    for (const q of [
+      "Omzet vs target per bulan",
+      "Bandingkan omzet dan target",
+      "Grafik combo penjualan",
+      "Grafik gabungan",
+    ]) {
+      expect(detectChart(columns, rows, q)).toEqual({
+        type: "combo",
+        xKey: "bulan",
+        yKey: "omzet",
+        yKeys: ["omzet", "target"],
+        title: "omzet by bulan",
+      });
+    }
+  });
+
+  test("returns area when question matches area/arsir/kumulatif", () => {
+    const columns = ["bulan", "omzet"];
+    const rows = [
+      { bulan: "2026-01", omzet: 100 },
+      { bulan: "2026-02", omzet: 250 },
+    ];
+    for (const q of ["Area chart omzet", "Grafik arsir bulanan", "Penjualan kumulatif"]) {
+      expect(detectChart(columns, rows, q)).toEqual({
+        type: "area",
+        xKey: "bulan",
+        yKey: "omzet",
+        title: "omzet by bulan",
+      });
+    }
+  });
+
+  test("returns horizontal_bar when question matches horizontal/top/peringkat/ranking or avg label > 14 chars", () => {
+    const columns = ["produk", "omzet"];
+    const shortRows = [
+      { produk: "Item A", omzet: 500 },
+      { produk: "Item B", omzet: 300 },
+    ];
+    for (const q of [
+      "Top produk terlaris",
+      "Peringkat cabang",
+      "Ranking penjualan",
+      "Horizontal bar chart",
+    ]) {
+      expect(detectChart(columns, shortRows, q)).toEqual({
+        type: "horizontal_bar",
+        xKey: "produk",
+        yKey: "omzet",
+        title: "omzet by produk",
+      });
+    }
+
+    const longRows = [
+      { produk: "Produk Sangat Panjang Sekali Namanya", omzet: 500 },
+      { produk: "Produk Lain Yang Juga Panjang Namanya", omzet: 300 },
+    ];
+    expect(detectChart(columns, longRows)).toEqual({
+      type: "horizontal_bar",
+      xKey: "produk",
+      yKey: "omzet",
+      title: "omzet by produk",
+    });
   });
 });

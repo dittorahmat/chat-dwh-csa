@@ -78,7 +78,12 @@ describe("CSAP DWH API", () => {
     expect(body.sql).toContain("LIMIT 100");
     expect(body.rows).toEqual(mockRows);
     expect(body.columns).toEqual(["nama_divisi", "total_omzet_bersih"]);
-    expect(body.chart).toBeNull();
+    expect(body.chart).toEqual({
+      type: "kpi",
+      xKey: "nama_divisi",
+      yKey: "total_omzet_bersih",
+      title: "total_omzet_bersih by nama_divisi",
+    });
   });
 
   it("POST /api/chat returns chart metadata when query returns 2+ rows with a numeric column", async () => {

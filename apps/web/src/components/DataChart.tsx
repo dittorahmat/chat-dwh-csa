@@ -1,9 +1,18 @@
 import { useState } from "react";
 
 export interface ChartConfig {
-  type: "bar" | "line" | "pie";
+  type:
+    | "bar"
+    | "horizontal_bar"
+    | "stacked_bar"
+    | "line"
+    | "area"
+    | "pie"
+    | "kpi"
+    | "combo";
   xKey: string;
   yKey: string;
+  yKeys?: string[];
   title?: string;
 }
 
@@ -70,6 +79,25 @@ function formatFull(value: number): string {
 
 export function DataChart({ chart, rows }: DataChartProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  if (chart.type === "kpi") {
+    const firstRow = rows[0];
+    if (!firstRow) return null;
+    const rawVal = Number(firstRow[chart.yKey] ?? 0);
+    if (!Number.isFinite(rawVal)) return null;
+    const subLabel =
+      chart.xKey && chart.xKey !== chart.yKey
+        ? `${String(firstRow[chart.xKey] ?? "")} · ${chart.yKey}`
+        : chart.yKey;
+
+    return (
+      <div className="chart-card chart-kpi-card" role="figure" aria-label={chart.title ?? "KPI"}>
+        {chart.title && <div className="chart-title">{chart.title}</div>}
+        <div className="chart-kpi-value">{formatFull(rawVal)}</div>
+        <div className="chart-kpi-label">{subLabel}</div>
+      </div>
+    );
+  }
 
   const points = rows
     .slice(0, 15)
@@ -179,6 +207,180 @@ export function DataChart({ chart, rows }: DataChartProps) {
     );
   }
 
+  const renderSeriesLegend = (keys: string[]) => (
+    <div className="chart-series-legend">
+      {keys.map((key, idx) => (
+        <span key={key} className="chart-series-legend-item">
+          <span
+            className="chart-pie-swatch"
+            style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }}
+          />
+          <span>{key}</span>
+        </span>
+      ))}
+    </div>
+  );
+
+  if (chart.type === "horizontal_bar") {
+    const hWidth = 560;
+    const hPadLeft = 148;
+    const hPadRight = 56;
+    const hPadTop = 12;
+    const hPadBottom = 16;
+    const rowH = 28;
+    const hHeight = hPadTop + hPadBottom + points.length * rowH;
+    const hPlotW = hWidth - hPadLeft - hPadRight;
+    const hMax = Math.max(...points.map((p) => Math.max(0, p.value)), 1);
+
+    return (
+      <div className="chart-card" role="figure" aria-label={chart.title ?? "Data Chart"}>
+        {chart.title && <div className="chart-title">{chart.title}</div>}
+        <div className="chart-wrap">
+          <svg viewBox={`0 0 ${hWidth} ${hHeight}`} className="chart-svg">
+            {points.map((p, idx) => {
+              const barW = Math.max(2, (Math.max(0, p.value) / hMax) * hPlotW);
+              const y = hPadTop + idx * rowH + 4;
+              const barH = rowH - 8;
+              const isHovered = hoveredIdx === idx;
+              const displayLabel = p.label.length > 22 ? `${p.label.slice(0, 21)}…` : p.label;
+
+              return (
+                <g
+                  key={idx}
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                  className="chart-item"
+                >
+                  <text
+                    x={hPadLeft - 8}
+                    y={y + barH / 2 + 4}
+                    textAnchor="end"
+                    className="chart-axis-text"
+                  >
+                    {displayLabel}
+                  </text>
+                  <rect
+                    x={hPadLeft}
+                    y={y}
+                    width={barW}
+                    height={barH}
+                    rx={4}
+                    className={`chart-bar ${isHovered ? "active" : ""}`}
+                  />
+                  <text
+                    x={hPadLeft + barW + 6}
+                    y={y + barH / 2 + 4}
+                    textAnchor="start"
+                    className="chart-axis-text"
+                  >
+                    {formatCompact(p.value)}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+        {hoveredIdx !== null && points[hoveredIdx] && (
+          <div className="chart-tooltip">
+            <span>{points[hoveredIdx].label}:</span>{" "}
+            <strong>{formatFull(points[hoveredIdx].value)}</strong>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (chart.type === "stacked_bar" && chart.yKeys && chart.yKeys.length >= 2) {
+    const keys = chart.yKeys;
+    const slicedRows = rows.slice(0, 15);
+    const totals = slicedRows.map((row) =>
+      keys.reduce((sum, k) => sum + Math.max(0, Number(row[k] ?? 0)), 0)
+    );
+    const sMax = Math.max(...totals, 1);
+    const sWidth = 560;
+    const sHeight = 220;
+    const sPadLeft = 52;
+    const sPadRight = 18;
+    const sPadTop = 18;
+    const sPadBottom = 42;
+    const sPlotW = sWidth - sPadLeft - sPadRight;
+    const sPlotH = sHeight - sPadTop - sPadBottom;
+    const sYFor = (v: number) => sPadTop + sPlotH - (v / sMax) * sPlotH;
+    const sTicks = [0, sMax / 2, sMax];
+
+    return (
+      <div className="chart-card" role="figure" aria-label={chart.title ?? "Data Chart"}>
+        {chart.title && <div className="chart-title">{chart.title}</div>}
+        {renderSeriesLegend(keys)}
+        <div className="chart-wrap">
+          <svg viewBox={`0 0 ${sWidth} ${sHeight}`} className="chart-svg">
+            {sTicks.map((tick, i) => {
+              const y = sYFor(tick);
+              return (
+                <g key={i}>
+                  <line x1={sPadLeft} y1={y} x2={sWidth - sPadRight} y2={y} className="chart-grid" />
+                  <text x={sPadLeft - 8} y={y + 4} textAnchor="end" className="chart-axis-text">
+                    {formatCompact(tick)}
+                  </text>
+                </g>
+              );
+            })}
+            {slicedRows.map((row, idx) => {
+              const slotW = sPlotW / slicedRows.length;
+              const barW = Math.min(36, slotW * 0.62);
+              const x = sPadLeft + idx * slotW + (slotW - barW) / 2;
+              const label = String(row[chart.xKey] ?? "-");
+              let acc = 0;
+
+              return (
+                <g
+                  key={idx}
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                  className="chart-item"
+                >
+                  {keys.map((k, kIdx) => {
+                    const val = Math.max(0, Number(row[k] ?? 0));
+                    const yTop = sYFor(acc + val);
+                    const yBottom = sYFor(acc);
+                    acc += val;
+                    return (
+                      <rect
+                        key={k}
+                        x={x}
+                        y={yTop}
+                        width={barW}
+                        height={Math.max(1, yBottom - yTop)}
+                        fill={PIE_COLORS[kIdx % PIE_COLORS.length]}
+                        opacity={hoveredIdx === idx ? 0.85 : 1}
+                      />
+                    );
+                  })}
+                  <text x={x + barW / 2} y={sHeight - 14} textAnchor="middle" className="chart-axis-text">
+                    {label.length > 10 ? `${label.slice(0, 9)}…` : label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+        {hoveredIdx !== null && slicedRows[hoveredIdx] && (
+          <div className="chart-tooltip">
+            <span>{String(slicedRows[hoveredIdx][chart.xKey] ?? "-")}:</span>{" "}
+            {keys.map((k, i) => (
+              <span key={k}>
+                {i > 0 ? " · " : ""}
+                <strong>
+                  {k}: {formatFull(Number(slicedRows[hoveredIdx][k] ?? 0))}
+                </strong>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const width = 560;
   const height = 220;
   const padLeft = 52;
@@ -206,6 +408,18 @@ export function DataChart({ chart, rows }: DataChartProps) {
   return (
     <div className="chart-card" role="figure" aria-label={chart.title ?? "Data Chart"}>
       {chart.title && <div className="chart-title">{chart.title}</div>}
+      {chart.type === "combo" && chart.yKeys && chart.yKeys.length >= 2 && (
+        <div className="chart-series-legend">
+          <span className="chart-series-legend-item">
+            <span className="chart-pie-swatch" style={{ backgroundColor: "var(--accent)" }} />
+            <span>{chart.yKeys[0]}</span>
+          </span>
+          <span className="chart-series-legend-item">
+            <span className="chart-pie-swatch" style={{ backgroundColor: PIE_COLORS[3] }} />
+            <span>{chart.yKeys[1]}</span>
+          </span>
+        </div>
+      )}
       <div className="chart-wrap">
         <svg viewBox={`0 0 ${width} ${height}`} className="chart-svg">
           {yTicks.map((tick, i) => {
@@ -254,8 +468,92 @@ export function DataChart({ chart, rows }: DataChartProps) {
                 </g>
               );
             })
+          ) : chart.type === "combo" && chart.yKeys && chart.yKeys.length >= 2 ? (
+            (() => {
+              const lineKey = chart.yKeys[1];
+              const lineValues = rows.slice(0, 15).map((r) => Number(r[lineKey] ?? 0));
+              const lineMax = Math.max(...lineValues, 0);
+              const lineMin = Math.min(...lineValues, 0);
+              const lineRange = lineMax - lineMin || 1;
+              const lineYFor = (v: number) => padTop + plotH - ((v - lineMin) / lineRange) * plotH;
+
+              return (
+                <>
+                  {points.map((p, idx) => {
+                    const slotW = plotW / points.length;
+                    const barW = Math.min(32, slotW * 0.56);
+                    const x = padLeft + idx * slotW + (slotW - barW) / 2;
+                    const y = p.value >= 0 ? yFor(p.value) : zeroY;
+                    const barH = Math.max(2, Math.abs(yFor(p.value) - zeroY));
+                    return (
+                      <g
+                        key={idx}
+                        onMouseEnter={() => setHoveredIdx(idx)}
+                        onMouseLeave={() => setHoveredIdx(null)}
+                        className="chart-item"
+                      >
+                        <rect
+                          x={x}
+                          y={y}
+                          width={barW}
+                          height={barH}
+                          rx={4}
+                          className={`chart-bar ${hoveredIdx === idx ? "active" : ""}`}
+                        />
+                        {renderXAxisLabel(x + barW / 2, p.label)}
+                      </g>
+                    );
+                  })}
+                  <polyline
+                    fill="none"
+                    stroke={PIE_COLORS[3]}
+                    strokeWidth={2.25}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    points={points
+                      .map((_, idx) => {
+                        const slotW = plotW / points.length;
+                        const x = padLeft + idx * slotW + slotW / 2;
+                        const y = lineYFor(lineValues[idx] ?? 0);
+                        return `${x},${y}`;
+                      })
+                      .join(" ")}
+                  />
+                  {points.map((_, idx) => {
+                    const slotW = plotW / points.length;
+                    const x = padLeft + idx * slotW + slotW / 2;
+                    const y = lineYFor(lineValues[idx] ?? 0);
+                    return (
+                      <circle
+                        key={`dot-${idx}`}
+                        cx={x}
+                        cy={y}
+                        r={hoveredIdx === idx ? 5.5 : 3.5}
+                        fill={PIE_COLORS[3]}
+                        stroke="var(--surface)"
+                        strokeWidth={1.5}
+                      />
+                    );
+                  })}
+                </>
+              );
+            })()
           ) : (
             <>
+              {chart.type === "area" && (
+                <polygon
+                  className="chart-area-fill"
+                  points={[
+                    `${padLeft},${zeroY}`,
+                    ...points.map((p, idx) => {
+                      const x = padLeft + (idx / (points.length - 1)) * plotW;
+                      const y = yFor(p.value);
+                      return `${x},${y}`;
+                    }),
+                    `${padLeft + plotW},${zeroY}`,
+                  ].join(" ")}
+                />
+              )}
               <polyline
                 fill="none"
                 className="chart-line"
