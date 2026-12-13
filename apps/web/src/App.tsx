@@ -33,13 +33,13 @@ function syncSessionUrl(sessionId: string | null) {
   window.history.pushState({}, "", url.toString());
 }
 
-function renderInlineMarkdown(text: string): React.ReactNode {
+function renderInlineTokens(text: string): React.ReactNode {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
         <strong key={idx} className="font-semibold text-slate-900">
-          {part.slice(2, -2)}
+          {renderInlineTokens(part.slice(2, -2))}
         </strong>
       );
     }
@@ -55,6 +55,42 @@ function renderInlineMarkdown(text: string): React.ReactNode {
     }
     return part;
   });
+}
+
+function renderMarkdown(text: string): React.ReactNode {
+  const lines = text.split(/\r?\n/);
+  const blocks: React.ReactNode[] = [];
+  let listItems: string[] = [];
+
+  const flushList = (keyPrefix: number) => {
+    if (listItems.length === 0) return;
+    blocks.push(
+      <ul key={`list-${keyPrefix}`} className="my-1.5 list-disc space-y-1 pl-5">
+        {listItems.map((item, i) => (
+          <li key={i}>{renderInlineTokens(item)}</li>
+        ))}
+      </ul>,
+    );
+    listItems = [];
+  };
+
+  lines.forEach((line, idx) => {
+    const bulletMatch = line.match(/^\s*[-*]\s+(.+)$/);
+    if (bulletMatch) {
+      listItems.push(bulletMatch[1]);
+      return;
+    }
+
+    flushList(idx);
+    if (line.trim() === "") {
+      blocks.push(<div key={`br-${idx}`} className="h-2" />);
+    } else {
+      blocks.push(<div key={`p-${idx}`}>{renderInlineTokens(line)}</div>);
+    }
+  });
+
+  flushList(lines.length);
+  return blocks;
 }
 
 function SidebarToggleIcon() {
@@ -737,8 +773,10 @@ export default function App() {
                         : "w-full space-y-3 text-sm leading-relaxed text-slate-800"
                     }
                   >
-                    <div className="whitespace-pre-wrap">
-                      {msg.role === "assistant" ? renderInlineMarkdown(msg.text) : msg.text}
+                    <div className="space-y-1">
+                      {msg.role === "assistant" ? renderMarkdown(msg.text) : (
+                        <div className="whitespace-pre-wrap">{msg.text}</div>
+                      )}
                     </div>
 
                     {msg.chart && msg.rows && msg.rows.length > 0 && (
