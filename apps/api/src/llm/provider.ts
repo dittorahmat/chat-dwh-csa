@@ -18,6 +18,7 @@ export interface LLMProvider {
     sql: string,
     rows: Record<string, unknown>[]
   ): Promise<string>;
+  generateTitle?(message: string): Promise<string>;
 }
 
 export function formatHistoryEntry(msg: ChatMessage): string {
@@ -36,6 +37,34 @@ export function buildSummarizePrompt(
   const sampleRows = rows.slice(0, 20);
   const userPrompt = `Pertanyaan user: ${question}\nSQL yang dijalankan: ${sql}\nJumlah baris: ${rows.length}\nData (maks 20 baris pertama): ${JSON.stringify(sampleRows)}`;
   return { systemPrompt, userPrompt };
+}
+
+export function buildTitlePrompt(message: string): {
+  systemPrompt: string;
+  userPrompt: string;
+} {
+  return {
+    systemPrompt:
+      "Buat judul singkat (3-6 kata) dalam Bahasa Indonesia untuk percakapan analitik data berikut. Balas hanya dengan judulnya saja tanpa tanda kutip, tanpa markdown, dan tanpa titik di akhir.",
+    userPrompt: message,
+  };
+}
+
+export function truncateTitle(title: string, maxLength = 60): string {
+  const normalized = title.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+  return `${normalized.slice(0, maxLength - 3)}...`;
+}
+
+export function cleanGeneratedTitle(raw: string, fallback: string): string {
+  const cleaned = raw
+    .replace(/[\r\n]+/g, " ")
+    .replace(/^["'`*#\s]+|["'`*.\s]+$/g, "")
+    .trim();
+  if (!cleaned) return fallback;
+  return truncateTitle(cleaned);
 }
 
 export function createLLMProvider(

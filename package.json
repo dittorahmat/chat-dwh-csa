@@ -10,7 +10,7 @@
     "dev:web": "bun run --filter @csap/web dev",
     "build:web": "bun run --filter @csap/web build",
     "test": "bun test apps/api/src",
-    "check": "bun test apps/api/src && bun run build:web",
+    "check": "bun x tsc -p apps/api/tsconfig.json --noEmit && bun test apps/api/src && bun run build:web",
     "mdl:draft": "bun run apps/api/src/scripts/mdl-draft.ts"
   }
 }

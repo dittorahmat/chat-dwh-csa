@@ -4,6 +4,12 @@
 - Keep shared LLM prompt, chat history, and fence-stripping helpers (e.g., `buildSummarizePrompt`, `formatHistoryEntry`, `stripMarkdownFences` in `apps/api/src/llm/`) DRY and reused across providers and scripts (`mdl-draft.ts`).
 - Avoid duplicating parsing logic (e.g., `PRIMARY KEY` or DDL extraction); extract a local helper when a pattern repeats.
 - Keep SQL validation strict (`SELECT` only, single statement, forced `LIMIT`) in `apps/api/src/sql/validator.ts`.
+- Keep `cors({ allowMethods })` in `apps/api/src/app.ts` in sync with every HTTP method used by routes (including `PATCH`).
+- Type Hono `Variables` instead of casting `(c as any).get(...)`, and extract shared persistence/guard helpers instead of duplicating DB insert/404 blocks.
 
 ## Frontend (`apps/web`)
-- Keep frontend components DRY by extracting shared rendering helpers for repeated UI elements (e.g., SVG axis labels in `DataChart.tsx`).
+- Keep frontend components DRY by extracting shared rendering helpers for repeated UI elements (e.g., SVG axis labels in `DataChart.tsx`, `SidebarToggleIcon` in `App.tsx`).
+- Follow `design-taste-frontend` principles for visual craft, typography, spacing, and anti-slop (marketing-site contracts like `starter.html` or banning inline app icons do not apply to `apps/web`).
+- When syncing state to URL (`pushState`), handle `popstate`; when collapsing sidebars/drawers, set `inert` or `hidden` so hidden controls are not keyboard-focusable.
+- When backend work runs asynchronously (e.g. LLM auto-title), ensure the frontend refetches or updates so the UI reflects the final state.
+- Render inline markdown (`**bold**`, `` `code` ``) in assistant prose rather than raw asterisks.

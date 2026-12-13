@@ -1,5 +1,7 @@
 import {
   buildSummarizePrompt,
+  buildTitlePrompt,
+  cleanGeneratedTitle,
   formatHistoryEntry,
   type ChatMessage,
   type LLMProvider,
@@ -79,5 +81,13 @@ export class GeminiProvider implements LLMProvider {
   ): Promise<string> {
     const { systemPrompt, userPrompt } = buildSummarizePrompt(question, sql, rows);
     return this.callGemini(systemPrompt, [{ role: "user", parts: [{ text: userPrompt }] }]);
+  }
+
+  async generateTitle(message: string): Promise<string> {
+    const { systemPrompt, userPrompt } = buildTitlePrompt(message);
+    const raw = await this.callGemini(systemPrompt, [
+      { role: "user", parts: [{ text: userPrompt }] },
+    ]);
+    return cleanGeneratedTitle(raw, message.slice(0, 60));
   }
 }

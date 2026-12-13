@@ -1,5 +1,7 @@
 import {
   buildSummarizePrompt,
+  buildTitlePrompt,
+  cleanGeneratedTitle,
   formatHistoryEntry,
   type ChatMessage,
   type LLMProvider,
@@ -123,5 +125,14 @@ export class OpenAICompatibleProvider implements LLMProvider {
       { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },
     ]);
+  }
+
+  async generateTitle(message: string): Promise<string> {
+    const { systemPrompt, userPrompt } = buildTitlePrompt(message);
+    const raw = await this.callChatCompletions([
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ]);
+    return cleanGeneratedTitle(raw, message.slice(0, 60));
   }
 }

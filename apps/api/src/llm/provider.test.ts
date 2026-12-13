@@ -33,7 +33,7 @@ describe("LLMProvider & GeminiProvider", () => {
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const provider = new GeminiProvider({
       apiKey: "test-key",
@@ -61,7 +61,7 @@ describe("LLMProvider & GeminiProvider", () => {
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const provider = new GeminiProvider({
       apiKey: "test-key",
@@ -93,7 +93,7 @@ describe("LLMProvider & GeminiProvider", () => {
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const provider = new GeminiProvider({
       apiKey: "test-key",
@@ -160,7 +160,7 @@ describe("OpenAICompatibleProvider", () => {
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const provider = new OpenAICompatibleProvider({
       baseUrl: "http://localhost:11434/v1/",
@@ -200,7 +200,7 @@ describe("OpenAICompatibleProvider", () => {
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const provider = new OpenAICompatibleProvider({
       fetchFn: mockFetch,
@@ -228,7 +228,7 @@ describe("OpenAICompatibleProvider", () => {
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const provider = new OpenAICompatibleProvider({ fetchFn: mockFetch });
     const sql = await provider.generateSQL("Tampilkan divisi", "SCHEMA PROMPT");
@@ -247,7 +247,7 @@ describe("OpenAICompatibleProvider", () => {
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const provider2 = new OpenAICompatibleProvider({ fetchFn: jsonFencedFetch });
     const summary = await provider2.summarizeResult("Q", "SELECT 1", []);
@@ -260,7 +260,7 @@ describe("OpenAICompatibleProvider", () => {
         status: 502,
         headers: { "Content-Type": "text/html" },
       });
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const provider = new OpenAICompatibleProvider({
       baseUrl: "http://localhost:11434/v1",
@@ -278,7 +278,7 @@ describe("OpenAICompatibleProvider", () => {
         JSON.stringify({ error: { message: "Model not found" } }),
         { status: 404, headers: { "Content-Type": "application/json" } }
       );
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const p1 = new OpenAICompatibleProvider({ fetchFn: httpErrorFetch });
     await expect(p1.generateSQL("Q", "SCHEMA")).rejects.toThrow("Model not found");
@@ -287,7 +287,7 @@ describe("OpenAICompatibleProvider", () => {
       const err = new Error("The operation timed out");
       err.name = "TimeoutError";
       throw err;
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const p2 = new OpenAICompatibleProvider({
       baseUrl: "http://localhost:11434/v1",
