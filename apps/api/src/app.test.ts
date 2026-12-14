@@ -254,4 +254,160 @@ describe("CSAP DWH API", () => {
       }
     }
   });
+
+  it("POST /api/chat answers meta data-availability questions directly from MDL without executing SQL", async () => {
+    let executed = false;
+    let llmCalled = false;
+    const mockDb: DwhClient = {
+      ping: async () => true,
+      executeQuery: async () => {
+        executed = true;
+        return { rows: [], columns: [] };
+      },
+    };
+    const mockLlm: LLMProvider = {
+      generateSQL: async () => {
+        llmCalled = true;
+        return "SELECT * FROM information_schema.tables";
+      },
+      summarizeResult: async () => "",
+    };
+    const app = createApp(mockDb, mockLlm);
+
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "kita punya akses data apa saja?" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(executed).toBe(false);
+    expect(llmCalled).toBe(false);
+    const body = await res.json();
+    expect(body.answer).toContain("fact_penjualan");
+    expect(body.answer).toContain("dim_cabang");
+    expect(body.error).toBeUndefined();
+  });
+
+  it("POST /api/chat returns friendly business fallback when SQL references unexposed table like information_schema", async () => {
+    let executed = false;
+    const mockDb: DwhClient = {
+      ping: async () => true,
+      executeQuery: async () => {
+        executed = true;
+        return { rows: [], columns: [] };
+      },
+    };
+    const mockLlm: LLMProvider = {
+      generateSQL: async () => "SELECT table_name FROM information_schema.tables LIMIT 10",
+      summarizeResult: async () => "",
+    };
+    const app = createApp(mockDb, mockLlm);
+
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Cek struktur skema database" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(executed).toBe(false);
+    const body = await res.json();
+    expect(body.answer).toContain("di luar cakupan");
+    expect(body.answer).toContain("fact_penjualan");
+    expect(body.answer).not.toContain("Query rejected:");
+    expect(body.error).toBeUndefined();
+  });
+
+  it("POST /api/chat handles greetings and small talk without executing SQL", async () => {
+    let executed = false;
+    let llmCalled = false;
+    const mockDb: DwhClient = {
+      ping: async () => true,
+      executeQuery: async () => {
+        executed = true;
+        return { rows: [], columns: [] };
+      },
+    };
+    const mockLlm: LLMProvider = {
+      generateSQL: async () => {
+        llmCalled = true;
+        return "SELECT 1";
+      },
+      summarizeResult: async () => "",
+    };
+    const app = createApp(mockDb, mockLlm);
+
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Halo, selamat pagi!" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(executed).toBe(false);
+    expect(llmCalled).toBe(false);
+    const body = await res.json();
+    expect(body.answer).toContain("CSAP DWH Assistant");
+  });
+
+  it("POST /api/chat answers KPI definition questions directly from MDL without executing SQL", async () => {
+    let executed = false;
+    let llmCalled = false;
+    const mockDb: DwhClient = {
+      ping: async () => true,
+      executeQuery: async () => {
+        executed = true;
+        return { rows: [], columns: [] };
+      },
+    };
+    const mockLlm: LLMProvider = {
+      generateSQL: async () => {
+        llmCalled = true;
+        return "SELECT 1";
+      },
+      summarizeResult: async () => "",
+    };
+    const app = createApp(mockDb, mockLlm);
+
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Apa itu dead stock?" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(executed).toBe(false);
+    expect(llmCalled).toBe(false);
+    const body = await res.json();
+    expect(body.answer).toContain("dead_stock");
+  });
+
+  it("POST /api/chat returns friendly fallback for out-of-domain plain text LLM responses", async () => {
+    let executed = false;
+    const mockDb: DwhClient = {
+      ping: async () => true,
+      executeQuery: async () => {
+        executed = true;
+        return { rows: [], columns: [] };
+      },
+    };
+    const mockLlm: LLMProvider = {
+      generateSQL: async () => "Maaf, saya tidak memiliki informasi cuaca hari ini.",
+      summarizeResult: async () => "",
+    };
+    const app = createApp(mockDb, mockLlm);
+
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Cuaca hari ini bagaimana?" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(executed).toBe(false);
+    const body = await res.json();
+    expect(body.answer).toContain("di luar cakupan");
+    expect(body.answer).not.toContain("Query rejected:");
+  });
 });

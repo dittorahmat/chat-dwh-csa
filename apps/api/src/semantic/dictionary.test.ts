@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { SemanticDictionary } from "./dictionary";
+import { isDataAvailabilityQuestion, SemanticDictionary } from "./dictionary";
 
 describe("SemanticDictionary", () => {
   it("includes all 7 DWH tables in the generated system prompt", () => {
@@ -42,5 +42,21 @@ describe("SemanticDictionary", () => {
 
     expect(prompt).toContain("SELECT");
     expect(prompt).toContain("LIMIT");
+  });
+
+  it("buildDataAvailabilitySummary lists exposed models and metrics without leaking unexposed columns", () => {
+    const dict = new SemanticDictionary();
+    const summary = dict.buildDataAvailabilitySummary();
+
+    expect(summary).toContain("fact_penjualan");
+    expect(summary).toContain("dim_cabang");
+    expect(summary).toContain("omzet_bersih");
+    expect(summary).not.toContain("secret_margin");
+  });
+
+  it("isDataAvailabilityQuestion detects meta/exploratory data questions", () => {
+    expect(isDataAvailabilityQuestion("kita punya akses data apa saja?")).toBe(true);
+    expect(isDataAvailabilityQuestion("Tabel apa saja yang tersedia di DWH?")).toBe(true);
+    expect(isDataAvailabilityQuestion("Berapa total omzet bersih per divisi?")).toBe(false);
   });
 });

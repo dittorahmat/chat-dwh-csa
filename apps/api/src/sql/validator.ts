@@ -1,9 +1,18 @@
 import type { MdlRegistry } from "../semantic/mdl";
 
+export type SQLRejectionReason =
+  | "empty"
+  | "multiple_statements"
+  | "non_select"
+  | "forbidden_keyword"
+  | "unexposed_table"
+  | "hidden_column";
+
 export interface SQLValidationResult {
   valid: boolean;
   sql?: string;
   error?: string;
+  reason?: SQLRejectionReason;
 }
 
 const FORBIDDEN_KEYWORDS = /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE)\b/i;
@@ -24,19 +33,31 @@ export function validateSQL(rawSql: string, mdlRegistry?: MdlRegistry): SQLValid
   const cleaned = stripCodeFences(rawSql).replace(/;+$/, "").trim();
 
   if (!cleaned) {
-    return { valid: false, error: "SQL query is empty." };
+    return { valid: false, error: "SQL query is empty.", reason: "empty" };
   }
 
   if (cleaned.includes(";")) {
-    return { valid: false, error: "Query rejected: multiple statements are not allowed." };
+    return {
+      valid: false,
+      error: "Query rejected: multiple statements are not allowed.",
+      reason: "multiple_statements",
+    };
   }
 
   if (!/^\s*SELECT\b/i.test(cleaned)) {
-    return { valid: false, error: "Query rejected: only SELECT statements are allowed." };
+    return {
+      valid: false,
+      error: "Query rejected: only SELECT statements are allowed.",
+      reason: "non_select",
+    };
   }
 
   if (FORBIDDEN_KEYWORDS.test(cleaned)) {
-    return { valid: false, error: "Query rejected: contains forbidden write or DDL keyword." };
+    return {
+      valid: false,
+      error: "Query rejected: contains forbidden write or DDL keyword.",
+      reason: "forbidden_keyword",
+    };
   }
 
   if (mdlRegistry) {
@@ -47,6 +68,7 @@ export function validateSQL(rawSql: string, mdlRegistry?: MdlRegistry): SQLValid
         return {
           valid: false,
           error: `Query rejected: table "${tableName}" is not exposed in the semantic model.`,
+          reason: "unexposed_table",
         };
       }
     }
@@ -59,6 +81,7 @@ export function validateSQL(rawSql: string, mdlRegistry?: MdlRegistry): SQLValid
             return {
               valid: false,
               error: `Query rejected: column "${model.table}.${col.name}" is hidden by selective exposure.`,
+              reason: "hidden_column",
             };
           }
         }

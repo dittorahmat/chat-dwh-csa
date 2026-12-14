@@ -73,4 +73,119 @@ CONTOH FEW-SHOT (PERTANYAAN -> SQL):
 6. Pertanyaan: "Tampilkan pelanggan dengan piutang jatuh tempo lebih dari 90 hari"
    SQL: SELECT c.nama_cabang, pl.nama_toko, fa.aging_gt_90, fa.total_piutang FROM fact_aging_ar fa JOIN dim_pelanggan pl ON pl.pelanggan_id = fa.pelanggan_id JOIN dim_cabang c ON c.cabang_id = fa.cabang_id WHERE fa.tanggal_snapshot = (SELECT MAX(tanggal_snapshot) FROM fact_aging_ar) AND fa.aging_gt_90 > 0 ORDER BY fa.aging_gt_90 DESC LIMIT 100`;
   }
+
+  /**
+   * Builds a business-friendly summary of exposed models, columns, and metrics
+   * from the loaded MDL registry, strictly respecting selective exposure.
+   */
+  buildDataAvailabilitySummary(): string {
+    const modelLines: string[] = [];
+    const metricLines: string[] = [];
+
+    for (const model of this.registry.models.values()) {
+      if ((model as { exposed?: boolean }).exposed === false) continue;
+
+      const exposedCols = model.columns
+        .filter((c) => c.exposed !== false)
+        .map((c) => c.name);
+      if (exposedCols.length === 0) continue;
+
+      const label = model.description ? `${model.description} (\`${model.table}\`)` : `\`${model.table}\``;
+      modelLines.push(`- **${label}** — kolom tersedia: ${exposedCols.join(', ')}`);
+
+      for (const metric of model.metrics ?? []) {
+        const metricDesc = metric.description ? `: ${metric.description}` : '';
+        metricLines.push(`- **${metric.name}**${metricDesc}`);
+      }
+    }
+
+    const sections = [
+      'Berikut adalah data dan metrik Data Warehouse (DWH) CSAP yang tersedia untuk dianalisis:',
+      '',
+      '**Tabel & Entitas yang Tersedia:**',
+      ...modelLines,
+    ];
+
+    if (metricLines.length > 0) {
+      sections.push('', '**Metrik Bisnis Utama:**', ...metricLines);
+    }
+
+    sections.push(
+      '',
+      'Anda dapat menanyakan analisis seperti total omzet bersih per divisi, performa cabang, stok tersedia/dead stock, lead time principal, atau aging piutang pelanggan.'
+    );
+
+    return sections.join('\n');
+  }
+}
+
+const DATA_AVAILABILITY_PATTERNS = [
+  /\b(akses\s+data|data\s+apa\s+saja|tabel\s+apa\s+saja|daftar\s+tabel|list\s+tabel|skema\s+apa|available\s+data|what\s+data|what\s+tables)\b/i,
+  /\b(punya\s+data\s+apa|ada\s+data\s+apa|bisa\s+analisis\s+apa|bisa\s+tanya\s+apa|fitur\s+apa\s+saja|data\s+yang\s+tersedia)\b/i,
+  /\b(bisa\s+bantu\s+apa|bisa\s+ngapain|contoh\s+pertanyaan|modul\s+apa\s+saja)\b/i,
+];
+
+/**
+ * Detects meta/exploratory questions asking about available data, tables, or capabilities
+ * so they can be answered directly from the semantic model without executing SQL.
+ */
+export function isDataAvailabilityQuestion(message: string): boolean {
+  const normalized = message.trim();
+  return DATA_AVAILABILITY_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+const GREETING_PATTERNS = [
+  /^(?:(?:halo|hai|hi|hello|pagi|siang|sore|malam|selamat\s+(?:pagi|siang|sore|malam)|assalamualaikum|permisi)[\s,!.]*)+$/i,
+  /^(?:terima\s+kasih|makasih|thanks|thank\s+you|ok|oke|siap)[!.,\s]*$/i,
+  /\b(siapa\s+kamu|kamu\s+siapa|who\s+are\s+you)\b/i,
+];
+
+export function isGreetingOrSmallTalk(message: string): boolean {
+  const normalized = message.trim();
+  return GREETING_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+export function buildGreetingResponse(): string {
+  return [
+    "Halo! Saya adalah **CSAP DWH Assistant**, asisten analitik Data Warehouse distribusi PT CSAP.",
+    "",
+    "Anda dapat menanyakan data penjualan (omzet kotor, omzet bersih, retur, gross margin), stok & dead stock, pembelian & lead time principal, serta aging piutang pelanggan. Ketik pertanyaan bisnis Anda atau tanyakan *\"kita punya akses data apa saja?\"* untuk melihat daftar lengkapnya.",
+  ].join("\n");
+}
+
+const DEFINITION_PATTERNS = [
+  /\b(apa\s+itu|apa\s+artinya|maksudnya\s+apa|definisi|pengertian|bagaimana\s+cara\s+hitung|rumus|formula|apa\s+bedanya)\b/i,
+];
+
+export function isDefinitionQuestion(message: string): boolean {
+  const normalized = message.trim();
+  return DEFINITION_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+export function buildDefinitionSummary(
+  message: string,
+  dict: SemanticDictionary
+): string | null {
+  const lower = message.toLowerCase();
+  const matchedMetrics: string[] = [];
+
+  for (const model of dict.getRegistry().models.values()) {
+    for (const metric of model.metrics ?? []) {
+      const nameWords = metric.name.toLowerCase().replace(/_/g, " ");
+      if (lower.includes(metric.name.toLowerCase()) || lower.includes(nameWords)) {
+        const desc = metric.description ? `${metric.description} ` : "";
+        matchedMetrics.push(`- **${metric.name}**: ${desc}(Rumus: \`${metric.expression}\`)`);
+      }
+    }
+  }
+
+  if (matchedMetrics.length === 0) {
+    return null;
+  }
+
+  return [
+    "Berikut definisi dan rumus metrik bisnis yang terdaftar di Semantic Model DWH CSAP:",
+    "",
+    ...matchedMetrics,
+  ].join("\n");
 }

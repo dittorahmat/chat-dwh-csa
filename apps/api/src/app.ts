@@ -2,7 +2,14 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { and, asc, desc, eq, exists, like, or } from "drizzle-orm";
 import { createLLMProvider, truncateTitle, type ChatMessage, type LLMProvider } from "./llm/provider";
-import { SemanticDictionary } from "./semantic/dictionary";
+import {
+  buildDefinitionSummary,
+  buildGreetingResponse,
+  isDataAvailabilityQuestion,
+  isDefinitionQuestion,
+  isGreetingOrSmallTalk,
+  SemanticDictionary,
+} from "./semantic/dictionary";
 import { validateSQL } from "./sql/validator";
 import type { AuthInstance } from "./auth/auth";
 import type { AppDb } from "./db/app-db";
@@ -343,12 +350,55 @@ export function createApp(
             // Keep truncated first-message fallback on auto-naming failure
           });
       }
+      const respondAndPersist = async (answer: string) => {
+        if (appDb && activeSessionId) {
+          await saveAssistantMessage(appDb, activeSessionId, { content: answer });
+        }
+        return c.json({
+          answer,
+          ...(activeSessionId ? { sessionId: activeSessionId } : {}),
+        });
+      };
+
+      if (isGreetingOrSmallTalk(message)) {
+        return respondAndPersist(buildGreetingResponse());
+      }
+
+      if (isDefinitionQuestion(message)) {
+        const definitionAnswer = buildDefinitionSummary(message, semanticDictionary);
+        if (definitionAnswer) {
+          return respondAndPersist(definitionAnswer);
+        }
+      }
+
+      if (isDataAvailabilityQuestion(message)) {
+        return respondAndPersist(semanticDictionary.buildDataAvailabilitySummary());
+      }
+
       const systemPrompt = semanticDictionary.buildSystemPrompt();
       const rawSql = await activeLlm.generateSQL(message, systemPrompt, history);
 
       const validation = validateSQL(rawSql, semanticDictionary.getRegistry());
       if (!validation.valid || !validation.sql) {
         const errMsg = validation.error ?? "Generated SQL is not allowed";
+        const isSemanticExposureRejection =
+          validation.reason === "unexposed_table" || validation.reason === "hidden_column";
+        const hasForbiddenWriteKeyword =
+          /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE)\b/i.test(rawSql);
+        const isOutOfDomainNonSql =
+          !hasForbiddenWriteKeyword &&
+          (validation.reason === "non_select" || validation.reason === "empty");
+
+        if (isSemanticExposureRejection || isOutOfDomainNonSql) {
+          const fallbackAnswer = [
+            "Maaf, pertanyaan Anda berada di luar cakupan data Data Warehouse (DWH) CSAP atau tidak dapat dijawab dengan data yang tersedia saat ini.",
+            "",
+            semanticDictionary.buildDataAvailabilitySummary(),
+          ].join("\n");
+
+          return respondAndPersist(fallbackAnswer);
+        }
+
         if (appDb && activeSessionId) {
           await saveAssistantMessage(appDb, activeSessionId, {
             content: errMsg,
