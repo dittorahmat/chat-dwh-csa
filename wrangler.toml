@@ -1,0 +1,29 @@
+name = "chat-dwh-csap"
+main = "apps/api/src/worker.ts"
+compatibility_date = "2025-02-04"
+compatibility_flags = ["nodejs_compat"]
+account_id = "f09a2eb64166455bfb082af32c2ab00c"
+
+[assets]
+directory = "apps/web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "csap_dwh_db"
+database_name = "csap-dwh-db"
+database_id = "4ea68f06-edce-4122-90d9-b78a2b04dfd2"
+
+[[r2_buckets]]
+binding = "csap_dwh_bucket"
+bucket_name = "csap-dwh-bucket"
+
+[vars]
+LLM_PROVIDER = "gemini"
+GEMINI_MODEL = "gemini-2.5-flash"
+
+[[rules]]
+type = "Text"
+globs = ["**/*.yml"]
+fallthrough = true

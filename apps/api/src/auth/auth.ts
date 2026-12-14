@@ -4,15 +4,18 @@ import { eq } from "drizzle-orm";
 import type { AppDb } from "../db/app-db";
 import * as schema from "../db/schema";
 
-export function createAuth(appDb: AppDb) {
+export function createAuth(
+  appDb: Pick<AppDb, "db">,
+  env: Record<string, string | undefined> = process.env
+) {
   const secret =
-    process.env.BETTER_AUTH_SECRET ||
+    env.BETTER_AUTH_SECRET ||
     "dev-secret-change-in-production-32chars";
-  const baseURL = process.env.BETTER_AUTH_URL || "http://localhost:3001";
+  const baseURL = env.BETTER_AUTH_URL || "http://localhost:3001";
   const trustedOrigins = [
     "http://localhost:5173",
     "http://localhost:3001",
-    ...(process.env.CORS_ORIGIN ? [process.env.CORS_ORIGIN] : []),
+    ...(env.CORS_ORIGIN ? [env.CORS_ORIGIN] : []),
   ];
 
   return betterAuth({

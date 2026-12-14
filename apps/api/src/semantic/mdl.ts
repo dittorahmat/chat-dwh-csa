@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 
 export type MdlCardinality =
   | 'ONE_TO_ONE'
@@ -63,7 +64,7 @@ function assertNonEmptyString(value: unknown, field: string): string {
 }
 
 export function parseMdlModelsYaml(yamlText: string): MdlModel[] {
-  const parsed = Bun.YAML.parse(yamlText) as { models?: unknown } | null;
+  const parsed = parseYaml(yamlText) as { models?: unknown } | null;
   if (!parsed || !Array.isArray(parsed.models)) {
     throw new Error('MDL validation error: YAML must contain a top-level "models" array');
   }
@@ -114,7 +115,7 @@ export function parseMdlModelsYaml(yamlText: string): MdlModel[] {
 }
 
 export function parseMdlRelationshipsYaml(yamlText: string): MdlRelationship[] {
-  const parsed = Bun.YAML.parse(yamlText) as { relationships?: unknown } | null;
+  const parsed = parseYaml(yamlText) as { relationships?: unknown } | null;
   if (!parsed || !Array.isArray(parsed.relationships)) {
     throw new Error('MDL validation error: YAML must contain a top-level "relationships" array');
   }
@@ -238,5 +239,19 @@ export function loadMdlFromDir(semanticDir: string): MdlRegistry {
     ? parseMdlRelationshipsYaml(readFileSync(relPath, 'utf-8'))
     : [];
 
+  return validateMdlRegistry(allModels, relationships);
+}
+
+export function loadMdlFromStrings(
+  modelYamls: string[],
+  relationshipsYaml?: string
+): MdlRegistry {
+  const allModels: MdlModel[] = [];
+  for (const content of modelYamls) {
+    allModels.push(...parseMdlModelsYaml(content));
+  }
+  const relationships = relationshipsYaml
+    ? parseMdlRelationshipsYaml(relationshipsYaml)
+    : [];
   return validateMdlRegistry(allModels, relationships);
 }

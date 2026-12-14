@@ -36,7 +36,7 @@ describe("SQLite App DB + better-auth + admin seed", () => {
     expect(users[0]?.email).toBe("admin@csap.local");
     expect(users[0]?.name).toBe("Admin");
 
-    appDb.sqlite.close();
+    appDb.sqlite?.close();
   });
 
   it("returns 401 for /api/chat and /api/sessions when unauthenticated", async () => {
@@ -56,7 +56,7 @@ describe("SQLite App DB + better-auth + admin seed", () => {
     const sessionsRes = await app.request("/api/sessions");
     expect(sessionsRes.status).toBe(401);
 
-    appDb.sqlite.close();
+    appDb.sqlite?.close();
   });
 
   it("allows /api/chat and /api/sessions after admin sign-in and blocks after sign-out", async () => {
@@ -113,6 +113,6 @@ describe("SQLite App DB + better-auth + admin seed", () => {
     });
     expect(afterSignOutRes.status).toBe(401);
 
-    appDb.sqlite.close();
+    appDb.sqlite?.close();
   });
 });

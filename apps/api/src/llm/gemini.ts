@@ -10,7 +10,7 @@ import {
 export interface GeminiProviderOptions {
   apiKey: string;
   model?: string;
-  fetchFn?: typeof fetch;
+  fetchFn?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }
 
 interface GeminiResponse {
@@ -25,12 +25,12 @@ interface GeminiResponse {
 export class GeminiProvider implements LLMProvider {
   private readonly apiKey: string;
   private readonly model: string;
-  private readonly fetchFn: typeof fetch;
+  private readonly fetchFn: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
   constructor(options: GeminiProviderOptions) {
     this.apiKey = options.apiKey;
     this.model = options.model ?? "gemini-2.5-flash";
-    this.fetchFn = options.fetchFn ?? fetch;
+    this.fetchFn = options.fetchFn ?? ((...args) => fetch(...args));
   }
 
   private async callGemini(

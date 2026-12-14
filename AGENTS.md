@@ -14,6 +14,7 @@
 - Keep `.env.example` default `DATABASE_URL` in sync with `docker-compose.yml` credentials.
 - In Windows sandboxed runs, `git checkout -b` may fail on `.git/refs/heads/` lock permissions; work on the current branch if branch creation is blocked.
 - Always read and follow `.agents/skills/design-taste-frontend/SKILL.md` for visual craft when editing `apps/web` (see [CODING_STANDARDS.md](CODING_STANDARDS.md) for app-UI scope and review rules).
+- **Cloudflare Workers:** Run `bun run check:worker` (`wrangler deploy --dry-run`) when touching `apps/api/src/worker.ts` or shared code, and `bun run db:init` to initialize/seed `DATABASE_URL` from `db/init/`.
 
 ## Agent skills
 

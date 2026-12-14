@@ -7,8 +7,11 @@ import { loadMdlFromDir, type MdlRegistry } from './mdl';
 export class SemanticDictionary {
   private readonly registry: MdlRegistry;
 
-  constructor(semanticDir: string = __dirname) {
-    this.registry = loadMdlFromDir(semanticDir);
+  constructor(semanticDirOrRegistry: string | MdlRegistry = typeof __dirname !== "undefined" ? __dirname : "") {
+    this.registry =
+      typeof semanticDirOrRegistry === "string"
+        ? loadMdlFromDir(semanticDirOrRegistry)
+        : semanticDirOrRegistry;
   }
 
   getRegistry(): MdlRegistry {

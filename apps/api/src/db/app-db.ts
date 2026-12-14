@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import * as schema from "./schema";
 
 export interface AppDb {
-  sqlite: Database;
+  sqlite?: Database;
   db: ReturnType<typeof drizzle<typeof schema>>;
 }
 

@@ -26,9 +26,22 @@ export interface DwhClient {
   executeQuery(sql: string): Promise<QueryResult>;
 }
 
+export interface AppEnv {
+  DATABASE_URL?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+  LLM_PROVIDER?: string;
+  BETTER_AUTH_SECRET?: string;
+  BETTER_AUTH_URL?: string;
+  CORS_ORIGIN?: string;
+  [key: string]: string | undefined;
+}
+
 export interface AppOptions {
   auth?: AuthInstance;
   appDb?: AppDb;
+  env?: AppEnv;
+  semanticDictionary?: SemanticDictionary;
 }
 
 async function saveAssistantMessage(
@@ -79,8 +92,8 @@ export function createApp(
   const app = new Hono<{
     Variables: { user: { id: string } | undefined; session: unknown };
   }>();
-  const semanticDictionary = new SemanticDictionary();
-  const resolveLlm = () => llm ?? createLLMProvider();
+  const semanticDictionary = options?.semanticDictionary ?? new SemanticDictionary();
+  const resolveLlm = () => llm ?? createLLMProvider(options?.env);
 
   const getAppUser = (c: { get: (key: "user") => { id: string } | undefined }) => {
     const appDb = options?.appDb;
