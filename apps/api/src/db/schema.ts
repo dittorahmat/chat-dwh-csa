@@ -83,3 +83,16 @@ export const chatMessages = sqliteTable("chat_messages", {
   error: text("error"),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
 });
+
+export const savedDashboards = sqliteTable("saved_dashboards", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  widgetsJson: text("widgets_json").notNull(),
+  slicersJson: text("slicers_json").notNull().default("[]"),
+  sourceSessionId: text("source_session_id"),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+});

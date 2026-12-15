@@ -80,6 +80,19 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated ON chat_sessions(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created ON chat_messages(session_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS saved_dashboards (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  widgets_json TEXT NOT NULL,
+  slicers_json TEXT NOT NULL DEFAULT '[]',
+  source_session_id TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_saved_dashboards_user_updated ON saved_dashboards(user_id, updated_at DESC);
 `;
 
 export function createAppDb(

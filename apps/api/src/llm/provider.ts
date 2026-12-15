@@ -1,5 +1,6 @@
 import { GeminiProvider } from "./gemini";
 import { OpenAICompatibleProvider } from "./openai-compatible";
+import type { DashboardSpec } from "../dashboard/types";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -19,6 +20,12 @@ export interface LLMProvider {
     rows: Record<string, unknown>[]
   ): Promise<string>;
   generateTitle?(message: string): Promise<string>;
+  generateDashboard?(
+    question: string,
+    systemPrompt: string,
+    history?: ChatMessage[],
+    currentDashboard?: DashboardSpec
+  ): Promise<DashboardSpec>;
 }
 
 export function formatHistoryEntry(msg: ChatMessage): string {
@@ -65,6 +72,57 @@ export function cleanGeneratedTitle(raw: string, fallback: string): string {
     .trim();
   if (!cleaned) return fallback;
   return truncateTitle(cleaned);
+}
+
+export function buildDashboardPrompt(
+  question: string,
+  systemPrompt: string,
+  currentDashboard?: DashboardSpec
+): { systemPrompt: string; userPrompt: string } {
+  const dashboardInstruction = [
+    systemPrompt,
+    "",
+    "TUGAS DASHBOARD BI:",
+    "Hasilkan spesifikasi Dashboard multi-widget dalam format JSON VALID SAJA (tanpa markdown code fence, tanpa teks penjelasan di luar JSON).",
+    "Struktur JSON:",
+    '{ "title": string, "summary": string, "widgets": [ { "id": string, "type": "kpi" | "chart" | "table", "title": string, "sql": string, "span"?: number, "chartType"?: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "pie" | "combo", "xKey"?: string, "yKeys"?: string[], "valueKey"?: string, "format"?: "currency" | "number" | "percent" } ] }',
+    "Aturan:",
+    "- Setiap widget wajib memiliki SQL SELECT read-only yang valid sesuai skema DWH di atas.",
+    "- Gunakan kombinasi 2-3 widget kpi, 1-2 widget chart, dan 1 widget table bila relevan.",
+    "- Untuk widget table, boleh menggunakan hingga LIMIT 500.",
+  ].join("\n");
+
+  const userPrompt = currentDashboard
+    ? `Dashboard saat ini (edit/perbarui sesuai instruksi user):\n${JSON.stringify(currentDashboard)}\n\nInstruksi user: ${question}`
+    : question;
+
+  return { systemPrompt: dashboardInstruction, userPrompt };
+}
+
+export function stripMarkdownFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenceMatch = trimmed.match(/^```[a-zA-Z0-9_-]*\s*\r?\n?([\s\S]*?)\r?\n?```$/);
+  return (fenceMatch ? fenceMatch[1] : trimmed).trim();
+}
+
+export function parseDashboardSpecResponse(raw: string): DashboardSpec {
+  const cleaned = stripMarkdownFences(raw);
+  const parsed = JSON.parse(cleaned) as Partial<DashboardSpec>;
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.widgets)) {
+    throw new Error("LLM returned invalid DashboardSpec JSON: missing widgets array.");
+  }
+  return {
+    title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : "Dashboard Analisis",
+    summary: typeof parsed.summary === "string" ? parsed.summary.trim() : undefined,
+    widgets: parsed.widgets.map((w, idx) => ({
+      ...w,
+      id: typeof w.id === "string" && w.id.trim() ? w.id.trim() : `widget-${idx + 1}`,
+      type: w.type === "kpi" || w.type === "chart" || w.type === "table" ? w.type : "table",
+      title: typeof w.title === "string" && w.title.trim() ? w.title.trim() : `Widget ${idx + 1}`,
+      sql: typeof w.sql === "string" ? w.sql.trim() : "",
+    })),
+    slicer: parsed.slicer,
+  };
 }
 
 export function createLLMProvider(

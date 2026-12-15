@@ -1,11 +1,15 @@
 import {
+  buildDashboardPrompt,
   buildSummarizePrompt,
   buildTitlePrompt,
   cleanGeneratedTitle,
   formatHistoryEntry,
+  parseDashboardSpecResponse,
+  stripMarkdownFences,
   type ChatMessage,
   type LLMProvider,
 } from "./provider";
+import type { DashboardSpec } from "../dashboard/types";
 
 export interface OpenAICompatibleProviderOptions {
   baseUrl?: string;
@@ -25,11 +29,7 @@ interface OpenAIChatResponse {
   };
 }
 
-export function stripMarkdownFences(raw: string): string {
-  const trimmed = raw.trim();
-  const fenceMatch = trimmed.match(/^```[a-zA-Z0-9_-]*\s*\r?\n?([\s\S]*?)\r?\n?```$/);
-  return (fenceMatch ? fenceMatch[1] : trimmed).trim();
-}
+export { stripMarkdownFences };
 
 export class OpenAICompatibleProvider implements LLMProvider {
   private readonly baseUrl: string;
@@ -134,5 +134,28 @@ export class OpenAICompatibleProvider implements LLMProvider {
       { role: "user", content: userPrompt },
     ]);
     return cleanGeneratedTitle(raw, message.slice(0, 60));
+  }
+
+  async generateDashboard(
+    question: string,
+    systemPrompt: string,
+    history: ChatMessage[] = [],
+    currentDashboard?: DashboardSpec
+  ): Promise<DashboardSpec> {
+    const { systemPrompt: dashSystemPrompt, userPrompt } = buildDashboardPrompt(
+      question,
+      systemPrompt,
+      currentDashboard
+    );
+    const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+      { role: "system", content: dashSystemPrompt },
+      ...history.map((msg) => ({
+        role: msg.role,
+        content: formatHistoryEntry(msg),
+      })),
+      { role: "user", content: userPrompt },
+    ];
+    const raw = await this.callChatCompletions(messages);
+    return parseDashboardSpecResponse(raw);
   }
 }

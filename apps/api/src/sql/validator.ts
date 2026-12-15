@@ -24,12 +24,20 @@ function stripCodeFences(raw: string): string {
     .trim();
 }
 
+export interface SQLValidationOptions {
+  defaultLimit?: number;
+}
+
 /**
  * Validates that a generated SQL query is a single read-only SELECT statement,
  * enforces a LIMIT clause (defaulting to LIMIT 100 if omitted), and optionally
  * enforces MDL selective-exposure guardrails.
  */
-export function validateSQL(rawSql: string, mdlRegistry?: MdlRegistry): SQLValidationResult {
+export function validateSQL(
+  rawSql: string,
+  mdlRegistry?: MdlRegistry,
+  options?: SQLValidationOptions
+): SQLValidationResult {
   const cleaned = stripCodeFences(rawSql).replace(/;+$/, "").trim();
 
   if (!cleaned) {
@@ -89,8 +97,13 @@ export function validateSQL(rawSql: string, mdlRegistry?: MdlRegistry): SQLValid
     }
   }
 
-  const hasLimit = /\bLIMIT\s+\d+\b/i.test(cleaned);
-  const normalizedSql = hasLimit ? cleaned : `${cleaned} LIMIT 100`;
+  const defaultLimit = options?.defaultLimit ?? 100;
+  const limitMatch = /\bLIMIT\s+(\d+)\b/i.exec(cleaned);
+  const normalizedSql = limitMatch
+    ? Number(limitMatch[1]) > defaultLimit
+      ? cleaned.replace(/\bLIMIT\s+\d+\b/i, `LIMIT ${defaultLimit}`)
+      : cleaned
+    : `${cleaned} LIMIT ${defaultLimit}`;
 
   return { valid: true, sql: normalizedSql };
 }

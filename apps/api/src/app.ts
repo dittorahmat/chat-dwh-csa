@@ -13,10 +13,12 @@ import {
 import { validateSQL } from "./sql/validator";
 import type { AuthInstance } from "./auth/auth";
 import type { AppDb } from "./db/app-db";
-import { chatMessages, chatSessions } from "./db/schema";
+import { chatMessages, chatSessions, savedDashboards } from "./db/schema";
 import { detectChart } from "./chart/detector";
 import { getProactiveInsights } from "./services/proactive-insights";
 import { buildDrillDownSynthesisPrompt, executeAutoDrillDown } from "./drilldown/drilldown";
+import { executeDashboardWidgets } from "./dashboard/executor";
+import type { DashboardSpec, SlicerState, WidgetSpec } from "./dashboard/types";
 
 export interface QueryResult {
   rows: Record<string, unknown>[];
@@ -134,6 +136,9 @@ export function createApp(
     app.use("/api/sessions", requireAuth);
     app.use("/api/sessions/*", requireAuth);
     app.use("/api/insights/*", requireAuth);
+    app.use("/api/dashboards", requireAuth);
+    app.use("/api/dashboards/*", requireAuth);
+    app.use("/api/dashboard/*", requireAuth);
   }
 
   app.get("/api/health", async (c) => {
@@ -296,17 +301,224 @@ export function createApp(
     return c.json({ ok: true }, 200);
   });
 
+  function formatDashboard(row: typeof savedDashboards.$inferSelect) {
+    return {
+      id: row.id,
+      userId: row.userId,
+      title: row.title,
+      widgets: parseJsonField<unknown[]>(row.widgetsJson) ?? [],
+      slicers: parseJsonField<unknown[]>(row.slicersJson) ?? [],
+      sourceSessionId: row.sourceSessionId ?? null,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  const requireAppUser = (c: any) => {
+    const ctx = getAppUser(c);
+    if (!ctx) {
+      return { error: c.json({ error: "Unauthorized" }, 401) } as const;
+    }
+    return { ctx } as const;
+  };
+
+  const findOwnedDashboard = async (
+    appDb: NonNullable<ReturnType<typeof getAppUser>>["appDb"],
+    dashboardId: string,
+    userId: string
+  ) => {
+    const [found] = await appDb.db
+      .select()
+      .from(savedDashboards)
+      .where(
+        and(
+          eq(savedDashboards.id, dashboardId),
+          eq(savedDashboards.userId, userId)
+        )
+      )
+      .limit(1);
+    return found ?? null;
+  };
+
+  app.get("/api/dashboards", async (c) => {
+    const auth = requireAppUser(c);
+    if ("error" in auth) return auth.error;
+    const { appDb, currentUser } = auth.ctx;
+
+    const rows = await appDb.db
+      .select()
+      .from(savedDashboards)
+      .where(eq(savedDashboards.userId, currentUser.id))
+      .orderBy(desc(savedDashboards.updatedAt));
+
+    return c.json({ dashboards: rows.map(formatDashboard) }, 200);
+  });
+
+  app.post("/api/dashboards", async (c) => {
+    const auth = requireAppUser(c);
+    if ("error" in auth) return auth.error;
+    const { appDb, currentUser } = auth.ctx;
+
+    const body = await c.req
+      .json<{
+        title?: string;
+        widgets?: unknown[];
+        slicers?: unknown[];
+        sourceSessionId?: string | null;
+      }>()
+      .catch(() => ({} as Record<string, unknown>));
+
+    const title = typeof body?.title === "string" ? body.title.trim() : "";
+    if (!title) {
+      return c.json({ error: "Title is required" }, 400);
+    }
+
+    const widgets = Array.isArray(body?.widgets) ? body.widgets : [];
+    const slicers = Array.isArray(body?.slicers) ? body.slicers : [];
+    const sourceSessionId =
+      typeof body?.sourceSessionId === "string" && body.sourceSessionId.trim()
+        ? body.sourceSessionId.trim()
+        : null;
+
+    const now = new Date();
+    const [created] = await appDb.db
+      .insert(savedDashboards)
+      .values({
+        id: crypto.randomUUID(),
+        userId: currentUser.id,
+        title: title.slice(0, 120),
+        widgetsJson: JSON.stringify(widgets),
+        slicersJson: JSON.stringify(slicers),
+        sourceSessionId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+
+    return c.json({ dashboard: formatDashboard(created) }, 201);
+  });
+
+  app.get("/api/dashboards/:id", async (c) => {
+    const auth = requireAppUser(c);
+    if ("error" in auth) return auth.error;
+    const { appDb, currentUser } = auth.ctx;
+
+    const found = await findOwnedDashboard(appDb, c.req.param("id"), currentUser.id);
+    if (!found) {
+      return c.json({ error: "Dashboard not found" }, 404);
+    }
+
+    return c.json({ dashboard: formatDashboard(found) }, 200);
+  });
+
+  app.patch("/api/dashboards/:id", async (c) => {
+    const auth = requireAppUser(c);
+    if ("error" in auth) return auth.error;
+    const { appDb, currentUser } = auth.ctx;
+
+    const body = await c.req
+      .json<{
+        title?: string;
+        widgets?: unknown[];
+        slicers?: unknown[];
+      }>()
+      .catch(() => ({} as Record<string, unknown>));
+
+    const updates: Partial<typeof savedDashboards.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+
+    if (body?.title !== undefined) {
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      if (!title) {
+        return c.json({ error: "Title is required" }, 400);
+      }
+      updates.title = title.slice(0, 120);
+    }
+
+    if (body?.widgets !== undefined) {
+      if (!Array.isArray(body.widgets)) {
+        return c.json({ error: "widgets must be an array" }, 400);
+      }
+      updates.widgetsJson = JSON.stringify(body.widgets);
+    }
+
+    if (body?.slicers !== undefined) {
+      if (!Array.isArray(body.slicers)) {
+        return c.json({ error: "slicers must be an array" }, 400);
+      }
+      updates.slicersJson = JSON.stringify(body.slicers);
+    }
+
+    const dashboardId = c.req.param("id");
+    const [updated] = await appDb.db
+      .update(savedDashboards)
+      .set(updates)
+      .where(
+        and(
+          eq(savedDashboards.id, dashboardId),
+          eq(savedDashboards.userId, currentUser.id)
+        )
+      )
+      .returning();
+
+    if (!updated) {
+      return c.json({ error: "Dashboard not found" }, 404);
+    }
+
+    return c.json({ dashboard: formatDashboard(updated) }, 200);
+  });
+
+  app.delete("/api/dashboards/:id", async (c) => {
+    const auth = requireAppUser(c);
+    if ("error" in auth) return auth.error;
+    const { appDb, currentUser } = auth.ctx;
+
+    const dashboardId = c.req.param("id");
+    const [deleted] = await appDb.db
+      .delete(savedDashboards)
+      .where(
+        and(
+          eq(savedDashboards.id, dashboardId),
+          eq(savedDashboards.userId, currentUser.id)
+        )
+      )
+      .returning({ id: savedDashboards.id });
+
+    if (!deleted) {
+      return c.json({ error: "Dashboard not found" }, 404);
+    }
+
+    return c.json({ ok: true }, 200);
+  });
+
   app.post("/api/chat", async (c) => {
-    const body: { message?: string; history?: ChatMessage[]; sessionId?: string } =
-      await c.req
-        .json<{ message?: string; history?: ChatMessage[]; sessionId?: string }>()
-        .catch(() => ({}));
+    const body: {
+      message?: string;
+      history?: ChatMessage[];
+      sessionId?: string;
+      currentDashboard?: DashboardSpec;
+      mode?: "chat" | "dashboard";
+    } = await c.req
+      .json<{
+        message?: string;
+        history?: ChatMessage[];
+        sessionId?: string;
+        currentDashboard?: DashboardSpec;
+        mode?: "chat" | "dashboard";
+      }>()
+      .catch(() => ({}));
     const message = typeof body?.message === "string" ? body.message.trim() : "";
     const history = Array.isArray(body?.history) ? body.history : undefined;
     const requestedSessionId =
       typeof body?.sessionId === "string" && body.sessionId.trim()
         ? body.sessionId.trim()
         : undefined;
+    const currentDashboard =
+      body?.currentDashboard && typeof body.currentDashboard === "object"
+        ? body.currentDashboard
+        : undefined;
+    const isDashboardMode = Boolean(currentDashboard) || body?.mode === "dashboard";
 
     if (!message) {
       return c.json({ error: "Message is required" }, 400);
@@ -381,13 +593,17 @@ export function createApp(
             // Keep truncated first-message fallback on auto-naming failure
           });
       }
-      const respondAndPersist = async (answer: string) => {
+      const respondAndPersist = async (
+        answer: string,
+        extra?: Record<string, unknown>
+      ) => {
         if (appDb && activeSessionId) {
           await saveAssistantMessage(appDb, activeSessionId, { content: answer });
         }
         return c.json({
           answer,
           ...(activeSessionId ? { sessionId: activeSessionId } : {}),
+          ...extra,
         });
       };
 
@@ -407,6 +623,28 @@ export function createApp(
       }
 
       const systemPrompt = semanticDictionary.buildSystemPrompt();
+
+      if (isDashboardMode && activeLlm.generateDashboard) {
+        const rawDashboard = await activeLlm.generateDashboard(
+          message,
+          systemPrompt,
+          history,
+          currentDashboard
+        );
+        const executedWidgets = await executeDashboardWidgets(
+          rawDashboard.widgets,
+          db,
+          semanticDictionary.getRegistry(),
+          rawDashboard.slicer
+        );
+        const dashboard: DashboardSpec = {
+          ...rawDashboard,
+          widgets: executedWidgets,
+        };
+        const answer = dashboard.summary ?? `Dashboard "${dashboard.title}" berhasil dibuat.`;
+        return respondAndPersist(answer, { dashboard });
+      }
+
       const rawSql = await activeLlm.generateSQL(message, systemPrompt, history);
 
       const validation = validateSQL(rawSql, semanticDictionary.getRegistry());
@@ -491,6 +729,38 @@ export function createApp(
         500
       );
     }
+  });
+
+  app.post("/api/dashboard/query", async (c) => {
+    const body = await c.req
+      .json<{
+        widgets?: WidgetSpec[];
+        dashboard?: DashboardSpec;
+        slicer?: SlicerState;
+      }>()
+      .catch(() => ({} as { widgets?: WidgetSpec[]; dashboard?: DashboardSpec; slicer?: SlicerState }));
+
+    const widgets = Array.isArray(body?.widgets)
+      ? body.widgets
+      : Array.isArray(body?.dashboard?.widgets)
+        ? body.dashboard.widgets
+        : null;
+
+    if (!widgets || widgets.length === 0) {
+      return c.json({ error: "Widgets array is required" }, 400);
+    }
+
+    const executedWidgets = await executeDashboardWidgets(
+      widgets,
+      db,
+      semanticDictionary.getRegistry(),
+      body?.slicer
+    );
+
+    return c.json({
+      widgets: executedWidgets,
+      ...(body?.slicer ? { slicer: body.slicer } : {}),
+    });
   });
 
   return app;

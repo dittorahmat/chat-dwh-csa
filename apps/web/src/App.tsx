@@ -1,8 +1,11 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { DataChart, type ChartConfig } from "./components/DataChart";
+import { ChartWidget, type ChartConfig } from "./components/ChartWidget";
+import { DashboardCanvas } from "./components/DashboardCanvas";
+import { DataTableWidget } from "./components/DataTableWidget";
 import { LoginForm } from "./components/LoginForm";
 import { MessageExportBar } from "./components/MessageExportBar";
 import { ProactiveInsights } from "./components/ProactiveInsights";
+import type { DashboardSpec, SavedDashboard, SlicerState } from "./types/dashboard";
 
 interface ChatMessage {
   id: string;
@@ -138,7 +141,7 @@ function AssistantMessageContent({ msg }: { msg: ChatMessage }) {
 
       {msg.chart && msg.rows && msg.rows.length > 0 && (
         <div ref={chartContainerRef} className="pt-1">
-          <DataChart chart={msg.chart} rows={msg.rows} />
+          <ChartWidget chart={msg.chart} rows={msg.rows} />
         </div>
       )}
 
@@ -154,36 +157,7 @@ function AssistantMessageContent({ msg }: { msg: ChatMessage }) {
       )}
 
       {msg.columns && msg.rows && msg.rows.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                {msg.columns.map((col) => (
-                  <th
-                    key={col}
-                    className="border-b border-slate-200 px-3 py-2 font-semibold whitespace-nowrap"
-                  >
-                    {col}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {msg.rows.map((row, idx) => (
-                <tr key={idx} className="hover:bg-slate-50/70">
-                  {msg.columns!.map((col) => (
-                    <td
-                      key={col}
-                      className="px-3 py-2 whitespace-nowrap text-slate-700"
-                    >
-                      {String(row[col] ?? "")}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTableWidget columns={msg.columns} rows={msg.rows} />
       )}
     </>
   );
@@ -211,6 +185,14 @@ export default function App() {
   const [renameValue, setRenameValue] = useState("");
   const [deletingSession, setDeletingSession] = useState<ChatSessionItem | null>(null);
   const [mutatingSession, setMutatingSession] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<"chats" | "dashboards">("chats");
+  const [savedDashboards, setSavedDashboards] = useState<SavedDashboard[]>([]);
+  const [loadingDashboards, setLoadingDashboards] = useState(false);
+  const [activeDashboard, setActiveDashboard] = useState<DashboardSpec | null>(null);
+  const [activeSavedDashboardId, setActiveSavedDashboardId] = useState<string | null>(null);
+  const [refreshingDashboard, setRefreshingDashboard] = useState(false);
+  const [savingDashboard, setSavingDashboard] = useState(false);
+  const [mobileView, setMobileView] = useState<"chat" | "dashboard">("chat");
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   async function checkSession() {
@@ -249,6 +231,133 @@ export default function App() {
       const data = await res.json();
       if (Array.isArray(data?.sessions)) {
         setSessions(data.sessions);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function fetchSavedDashboards() {
+    setLoadingDashboards(true);
+    try {
+      const res = await fetch("/api/dashboards", { credentials: "include" });
+      if (res.status === 401) {
+        setAuthStatus("unauthenticated");
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        setSavedDashboards(Array.isArray(data.dashboards) ? data.dashboards : []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingDashboards(false);
+    }
+  }
+
+  async function handleRefreshDashboard(
+    slicerOverride?: SlicerState,
+    targetDashboard?: DashboardSpec,
+  ) {
+    const dash = targetDashboard ?? activeDashboard;
+    if (!dash) return;
+    const nextSlicer = slicerOverride ?? dash.slicer ?? {};
+    setRefreshingDashboard(true);
+    try {
+      const res = await fetch("/api/dashboard/query", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          dashboard: dash,
+          slicer: nextSlicer,
+        }),
+      });
+      if (res.status === 401) {
+        setAuthStatus("unauthenticated");
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        setActiveDashboard((prev) =>
+          prev
+            ? {
+                ...prev,
+                widgets: Array.isArray(data.widgets) ? data.widgets : prev.widgets,
+                slicer: nextSlicer,
+              }
+            : prev,
+        );
+      }
+    } catch {
+      // ignore
+    } finally {
+      setRefreshingDashboard(false);
+    }
+  }
+
+  function handleOpenSavedDashboard(saved: SavedDashboard) {
+    const spec: DashboardSpec = {
+      title: saved.title,
+      widgets: saved.widgets,
+      slicer: saved.slicers?.[0] ?? {},
+    };
+    setActiveDashboard(spec);
+    setActiveSavedDashboardId(saved.id);
+    setMobileView("dashboard");
+    setMobileDrawerOpen(false);
+    void handleRefreshDashboard(spec.slicer, spec);
+  }
+
+  async function handleSaveDashboard() {
+    if (!activeDashboard) return;
+    setSavingDashboard(true);
+    try {
+      const url = activeSavedDashboardId
+        ? `/api/dashboards/${encodeURIComponent(activeSavedDashboardId)}`
+        : "/api/dashboards";
+      const method = activeSavedDashboardId ? "PATCH" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          title: activeDashboard.title,
+          widgets: activeDashboard.widgets,
+          slicers: activeDashboard.slicer ? [activeDashboard.slicer] : [],
+          sourceSessionId: activeSessionId,
+        }),
+      });
+      if (res.status === 401) {
+        setAuthStatus("unauthenticated");
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        if (data.dashboard?.id) {
+          setActiveSavedDashboardId(data.dashboard.id);
+        }
+        void fetchSavedDashboards();
+      }
+    } catch {
+      // ignore
+    } finally {
+      setSavingDashboard(false);
+    }
+  }
+
+  async function handleDeleteSavedDashboard(id: string) {
+    try {
+      const res = await fetch(`/api/dashboards/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) {
+        setSavedDashboards((prev) => prev.filter((d) => d.id !== id));
+        if (activeSavedDashboardId === id) {
+          setActiveSavedDashboardId(null);
+        }
       }
     } catch {
       // ignore
@@ -364,6 +473,8 @@ export default function App() {
     syncSessionUrl(null);
     setMessages([]);
     setInput("");
+    setActiveDashboard(null);
+    setActiveSavedDashboardId(null);
     setMobileDrawerOpen(false);
   }
 
@@ -445,6 +556,17 @@ export default function App() {
           message: trimmed,
           history,
           ...(activeSessionId ? { sessionId: activeSessionId } : {}),
+          mode: "dashboard",
+          ...(activeDashboard
+            ? {
+                currentDashboard: {
+                  ...activeDashboard,
+                  widgets: activeDashboard.widgets.map(
+                    ({ rows: _rows, columns: _columns, ...w }) => w,
+                  ),
+                },
+              }
+            : {}),
         }),
       });
       if (res.status === 401) {
@@ -465,6 +587,11 @@ export default function App() {
       }
       if (!res.ok) {
         throw new Error(body.error ?? "Gagal memproses permintaan");
+      }
+
+      if (body.dashboard) {
+        setActiveDashboard(body.dashboard);
+        setMobileView("dashboard");
       }
 
       setMessages((prev) => [
@@ -544,33 +671,123 @@ export default function App() {
         </button>
       </div>
 
-      <div className="px-3 py-2">
-        <div className="relative">
-          <svg
-            className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
+      <div className="px-3 pt-2">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950/60 p-1">
+          <button
+            type="button"
+            onClick={() => setSidebarTab("chats")}
+            className={`rounded-md px-2 py-1 text-xs font-medium transition ${
+              sidebarTab === "chats"
+                ? "bg-slate-800 text-white"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
           >
-            <circle cx="11" cy="11" r="8" />
-            <path d="m21 21-4.3-4.3" strokeLinecap="round" />
-          </svg>
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari riwayat..."
-            aria-label="Cari riwayat percakapan"
-            className="w-full rounded-lg border border-slate-800 bg-slate-950/60 py-1.5 pr-3 pl-8 text-xs text-slate-200 placeholder:text-slate-500 focus:border-slate-600 focus:outline-none"
-          />
+            Chats
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSidebarTab("dashboards");
+              void fetchSavedDashboards();
+            }}
+            className={`rounded-md px-2 py-1 text-xs font-medium transition ${
+              sidebarTab === "dashboards"
+                ? "bg-slate-800 text-white"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Dashboards
+          </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 py-2">
-        <div className="px-1 pb-1.5 text-[11px] font-medium tracking-wider text-slate-500 uppercase">
-          Riwayat
+      {sidebarTab === "chats" && (
+        <div className="px-3 py-2">
+          <div className="relative">
+            <svg
+              className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" strokeLinecap="round" />
+            </svg>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari riwayat..."
+              aria-label="Cari riwayat percakapan"
+              className="w-full rounded-lg border border-slate-800 bg-slate-950/60 py-1.5 pr-3 pl-8 text-xs text-slate-200 placeholder:text-slate-500 focus:border-slate-600 focus:outline-none"
+            />
+          </div>
         </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto px-3 py-2">
+        {sidebarTab === "dashboards" ? (
+          <>
+            <div className="px-1 pb-1.5 text-[11px] font-medium tracking-wider text-slate-500 uppercase">
+              Saved Dashboards
+            </div>
+            {loadingDashboards ? (
+              <p className="px-1 py-3 text-xs text-slate-500">Memuat dashboard...</p>
+            ) : savedDashboards.length === 0 ? (
+              <p className="px-1 py-3 text-xs text-slate-500">
+                Belum ada dashboard tersimpan. Buat dashboard lalu klik Pin Dashboard.
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {savedDashboards.map((dash) => {
+                  const isActive = dash.id === activeSavedDashboardId;
+                  return (
+                    <li
+                      key={dash.id}
+                      className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition ${
+                        isActive
+                          ? "bg-slate-800 text-white"
+                          : "text-slate-300 hover:bg-slate-800/60 hover:text-white"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSavedDashboard(dash)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate font-medium">{dash.title}</div>
+                        <div className="mt-0.5 text-[10px] text-slate-400">
+                          {dash.widgets.length} widget
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteSavedDashboard(dash.id)}
+                        aria-label={`Hapus ${dash.title}`}
+                        className="rounded p-1 text-slate-500 opacity-0 transition group-hover:opacity-100 hover:bg-slate-700 hover:text-red-400"
+                      >
+                        <svg
+                          className="h-3.5 w-3.5"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                        >
+                          <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+                        </svg>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="px-1 pb-1.5 text-[11px] font-medium tracking-wider text-slate-500 uppercase">
+              Riwayat
+            </div>
         {sessions.length === 0 ? (
           <p className="px-1 py-3 text-xs text-slate-500">
             {searchQuery.trim()
@@ -678,6 +895,8 @@ export default function App() {
               );
             })}
           </ul>
+        )}
+          </>
         )}
       </div>
 
@@ -797,8 +1016,48 @@ export default function App() {
           </div>
         </header>
 
-        {/* Messages / Empty State */}
-        <main className="flex-1 overflow-y-auto">
+        {/* Mobile Chat / Dashboard Tab Bar */}
+        {activeDashboard && (
+          <div className="flex border-b border-slate-200 bg-slate-50 px-4 py-1.5 lg:hidden">
+            <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-slate-200/70 p-1">
+              <button
+                type="button"
+                onClick={() => setMobileView("chat")}
+                className={`rounded-md py-1 text-xs font-medium transition ${
+                  mobileView === "chat"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600"
+                }`}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileView("dashboard")}
+                className={`rounded-md py-1 text-xs font-medium transition ${
+                  mobileView === "dashboard"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600"
+                }`}
+              >
+                Dashboard
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Split-View Body */}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {/* Left: Chat Column */}
+          <div
+            className={`flex min-w-0 flex-col ${
+              activeDashboard
+                ? `${mobileView === "chat" ? "flex" : "hidden"} w-full lg:flex lg:w-[420px] xl:w-[460px] lg:shrink-0 lg:border-r lg:border-slate-200`
+                : "flex-1"
+            }`}
+          >
+            {/* Messages / Empty State */}
+            <main className="flex-1 overflow-y-auto">
           {messages.length === 0 ? (
             <div className="mx-auto flex h-full max-w-3xl flex-col items-center justify-center px-4 py-10">
               <div className="mb-3 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sm font-semibold text-white shadow-sm">
@@ -904,6 +1163,32 @@ export default function App() {
             </button>
           </form>
         </footer>
+          </div>
+
+          {/* Right: Dashboard Canvas */}
+          {activeDashboard && (
+            <div
+              className={`${
+                mobileView === "dashboard" ? "flex" : "hidden"
+              } min-w-0 flex-1 flex-col lg:flex`}
+            >
+              <DashboardCanvas
+                dashboard={activeDashboard}
+                savedDashboardId={activeSavedDashboardId}
+                isRefreshing={refreshingDashboard}
+                isSaving={savingDashboard}
+                onApplySlicer={(next) => void handleRefreshDashboard(next)}
+                onRefresh={() => void handleRefreshDashboard()}
+                onSave={() => void handleSaveDashboard()}
+                onClose={() => {
+                  setActiveDashboard(null);
+                  setActiveSavedDashboardId(null);
+                  setMobileView("chat");
+                }}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       {deletingSession && (

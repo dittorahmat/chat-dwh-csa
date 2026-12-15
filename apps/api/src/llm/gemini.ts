@@ -1,11 +1,14 @@
 import {
+  buildDashboardPrompt,
   buildSummarizePrompt,
   buildTitlePrompt,
   cleanGeneratedTitle,
   formatHistoryEntry,
+  parseDashboardSpecResponse,
   type ChatMessage,
   type LLMProvider,
 } from "./provider";
+import type { DashboardSpec } from "../dashboard/types";
 
 export interface GeminiProviderOptions {
   apiKey: string;
@@ -89,5 +92,26 @@ export class GeminiProvider implements LLMProvider {
       { role: "user", parts: [{ text: userPrompt }] },
     ]);
     return cleanGeneratedTitle(raw, message.slice(0, 60));
+  }
+
+  async generateDashboard(
+    question: string,
+    systemPrompt: string,
+    history: ChatMessage[] = [],
+    currentDashboard?: DashboardSpec
+  ): Promise<DashboardSpec> {
+    const { systemPrompt: dashSystemPrompt, userPrompt } = buildDashboardPrompt(
+      question,
+      systemPrompt,
+      currentDashboard
+    );
+    const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> =
+      history.map((msg) => ({
+        role: msg.role === "assistant" ? "model" : "user",
+        parts: [{ text: formatHistoryEntry(msg) }],
+      }));
+    contents.push({ role: "user", parts: [{ text: userPrompt }] });
+    const raw = await this.callGemini(dashSystemPrompt, contents);
+    return parseDashboardSpecResponse(raw);
   }
 }
