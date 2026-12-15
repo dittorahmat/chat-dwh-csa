@@ -15,6 +15,8 @@ import type { AuthInstance } from "./auth/auth";
 import type { AppDb } from "./db/app-db";
 import { chatMessages, chatSessions } from "./db/schema";
 import { detectChart } from "./chart/detector";
+import { getProactiveInsights } from "./services/proactive-insights";
+import { buildDrillDownSynthesisPrompt, executeAutoDrillDown } from "./drilldown/drilldown";
 
 export interface QueryResult {
   rows: Record<string, unknown>[];
@@ -131,6 +133,7 @@ export function createApp(
     app.use("/api/chat", requireAuth);
     app.use("/api/sessions", requireAuth);
     app.use("/api/sessions/*", requireAuth);
+    app.use("/api/insights/*", requireAuth);
   }
 
   app.get("/api/health", async (c) => {
@@ -139,6 +142,21 @@ export function createApp(
       return c.json({ status: "error", database: "disconnected" }, 503);
     }
     return c.json({ status: "ok", database: "connected" }, 200);
+  });
+
+  app.get("/api/insights/proactive", async (c) => {
+    try {
+      const url = new URL(c.req.url);
+      const forceRefresh = url.searchParams.get("refresh") === "true";
+      const activeLlm = resolveLlm();
+      const result = await getProactiveInsights(db, {
+        llm: activeLlm,
+        forceRefresh,
+      });
+      return c.json(result, 200);
+    } catch {
+      return c.json({ insights: [], generatedAt: new Date().toISOString() }, 200);
+    }
   });
 
   app.get("/api/sessions", async (c) => {
@@ -425,7 +443,17 @@ export function createApp(
       }
 
       const { rows, columns } = await db.executeQuery(validation.sql);
-      const answer = await activeLlm.summarizeResult(message, validation.sql, rows);
+      const drillDown = await executeAutoDrillDown({
+        message,
+        primarySql: validation.sql,
+        systemPrompt,
+        history,
+        llm: activeLlm,
+        semanticDictionary,
+        executeQuery: (sql) => db.executeQuery(sql),
+      });
+      const synthesisPrompt = buildDrillDownSynthesisPrompt(message, drillDown.breakdowns);
+      const answer = await activeLlm.summarizeResult(synthesisPrompt, validation.sql, rows);
       const chart = detectChart(columns, rows, message);
 
       if (appDb && activeSessionId) {

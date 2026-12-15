@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { DataChart, type ChartConfig } from "./components/DataChart";
 import { LoginForm } from "./components/LoginForm";
+import { MessageExportBar } from "./components/MessageExportBar";
+import { ProactiveInsights } from "./components/ProactiveInsights";
 
 interface ChatMessage {
   id: string;
@@ -116,6 +118,76 @@ const PRESET_QUESTIONS = [
   { label: "Aging AR", query: "Piutang jatuh tempo (Aging AR) per cabang" },
   { label: "Purchasing", query: "Rata-rata lead time supplier bulan ini" },
 ];
+
+function AssistantMessageContent({ msg }: { msg: ChatMessage }) {
+  const chartContainerRef = useRef<HTMLDivElement | null>(null);
+  const hasChart = Boolean(msg.chart && msg.rows && msg.rows.length > 0 && msg.chart.type !== "kpi");
+
+  return (
+    <>
+      <div className="space-y-1">{renderMarkdown(msg.text)}</div>
+
+      <MessageExportBar
+        text={msg.text}
+        title={msg.chart?.title}
+        hasChart={hasChart}
+        columns={msg.columns}
+        rows={msg.rows}
+        chartContainerRef={chartContainerRef}
+      />
+
+      {msg.chart && msg.rows && msg.rows.length > 0 && (
+        <div ref={chartContainerRef} className="pt-1">
+          <DataChart chart={msg.chart} rows={msg.rows} />
+        </div>
+      )}
+
+      {msg.sql && (
+        <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+          <summary className="cursor-pointer font-medium text-slate-600 select-none hover:text-slate-900">
+            Lihat SQL Query
+          </summary>
+          <pre className="mt-2 overflow-x-auto font-mono text-[11px] leading-relaxed text-slate-700">
+            <code>{msg.sql}</code>
+          </pre>
+        </details>
+      )}
+
+      {msg.columns && msg.rows && msg.rows.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="bg-slate-50 text-slate-600">
+              <tr>
+                {msg.columns.map((col) => (
+                  <th
+                    key={col}
+                    className="border-b border-slate-200 px-3 py-2 font-semibold whitespace-nowrap"
+                  >
+                    {col}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {msg.rows.map((row, idx) => (
+                <tr key={idx} className="hover:bg-slate-50/70">
+                  {msg.columns!.map((col) => (
+                    <td
+                      key={col}
+                      className="px-3 py-2 whitespace-nowrap text-slate-700"
+                    >
+                      {String(row[col] ?? "")}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<
@@ -740,6 +812,11 @@ export default function App() {
                 Distribution dalam bahasa Indonesia.
               </p>
 
+              <ProactiveInsights
+                disabled={loading}
+                onSelectPrompt={(prompt) => void sendQuestion(prompt)}
+              />
+
               <div className="mt-7 grid w-full max-w-2xl grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {PRESET_QUESTIONS.map((item) => (
                   <button
@@ -773,60 +850,10 @@ export default function App() {
                         : "w-full space-y-3 text-sm leading-relaxed text-slate-800"
                     }
                   >
-                    <div className="space-y-1">
-                      {msg.role === "assistant" ? renderMarkdown(msg.text) : (
-                        <div className="whitespace-pre-wrap">{msg.text}</div>
-                      )}
-                    </div>
-
-                    {msg.chart && msg.rows && msg.rows.length > 0 && (
-                      <div className="pt-1">
-                        <DataChart chart={msg.chart} rows={msg.rows} />
-                      </div>
-                    )}
-
-                    {msg.sql && (
-                      <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                        <summary className="cursor-pointer font-medium text-slate-600 select-none hover:text-slate-900">
-                          Lihat SQL Query
-                        </summary>
-                        <pre className="mt-2 overflow-x-auto font-mono text-[11px] leading-relaxed text-slate-700">
-                          <code>{msg.sql}</code>
-                        </pre>
-                      </details>
-                    )}
-
-                    {msg.columns && msg.rows && msg.rows.length > 0 && (
-                      <div className="overflow-x-auto rounded-lg border border-slate-200">
-                        <table className="w-full border-collapse text-left text-xs">
-                          <thead className="bg-slate-50 text-slate-600">
-                            <tr>
-                              {msg.columns.map((col) => (
-                                <th
-                                  key={col}
-                                  className="border-b border-slate-200 px-3 py-2 font-semibold whitespace-nowrap"
-                                >
-                                  {col}
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 bg-white">
-                            {msg.rows.map((row, idx) => (
-                              <tr key={idx} className="hover:bg-slate-50/70">
-                                {msg.columns!.map((col) => (
-                                  <td
-                                    key={col}
-                                    className="px-3 py-2 whitespace-nowrap text-slate-700"
-                                  >
-                                    {String(row[col] ?? "")}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                    {msg.role === "assistant" ? (
+                      <AssistantMessageContent msg={msg} />
+                    ) : (
+                      <div className="whitespace-pre-wrap">{msg.text}</div>
                     )}
                   </div>
                 </div>

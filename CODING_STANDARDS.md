@@ -8,9 +8,10 @@
 - Type Hono `Variables` instead of casting `(c as any).get(...)`, and extract shared persistence/guard helpers (e.g., `respondAndPersist`) instead of duplicating DB insert/404 blocks.
 - Branch on structured `SQLValidationResult.reason` codes rather than matching raw error message substrings.
 - Always enforce both model-level and column-level `exposed !== false` checks when summarizing MDL metadata.
+- Verify SQL anomaly/insight queries cover all spec conditions (including trend and margin comparisons).
 
 ## Frontend (`apps/web`)
-- Keep frontend components DRY by extracting shared rendering helpers for repeated UI elements (e.g., SVG axis labels in `DataChart.tsx`, `SidebarToggleIcon` in `App.tsx`).
+- Keep frontend components DRY by extracting shared rendering helpers or parameterized loops for repeated UI elements (e.g., SVG axis labels in `DataChart.tsx`, `SidebarToggleIcon` in `App.tsx`, image export buttons in `MessageExportBar.tsx`).
 - Follow `design-taste-frontend` principles for visual craft, typography, spacing, and anti-slop (marketing-site contracts like `starter.html` or banning inline app icons do not apply to `apps/web`).
 - When syncing state to URL (`pushState`), handle `popstate`; when collapsing sidebars/drawers, set `inert` or `hidden` so hidden controls are not keyboard-focusable.
 - When backend work runs asynchronously (e.g. LLM auto-title), ensure the frontend refetches or updates so the UI reflects the final state.
