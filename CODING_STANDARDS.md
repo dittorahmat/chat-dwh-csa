@@ -15,4 +15,6 @@
 - Follow `design-taste-frontend` principles for visual craft, typography, spacing, and anti-slop (marketing-site contracts like `starter.html` or banning inline app icons do not apply to `apps/web`).
 - When syncing state to URL (`pushState`), handle `popstate`; when collapsing sidebars/drawers, set `inert` or `hidden` so hidden controls are not keyboard-focusable.
 - When backend work runs asynchronously (e.g. LLM auto-title), ensure the frontend refetches or updates so the UI reflects the final state.
-- Render inline markdown (`**bold**`, `` `code` ``) in assistant prose rather than raw asterisks.
+- Render inline markdown (`**bold**`, `*italic*`, `` `code` ``) in assistant prose rather than raw asterisks.
+- Use `min-h-full` (not `h-full`) inside `overflow-y-auto` centered containers so mobile viewports do not clip top content.
+- Surface non-OK API errors in the UI instead of silently falling back to empty states.

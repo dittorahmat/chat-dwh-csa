@@ -39,13 +39,20 @@ function syncSessionUrl(sessionId: string | null) {
 }
 
 function renderInlineTokens(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`]+`)/g);
   return parts.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
         <strong key={idx} className="font-semibold text-slate-900">
           {renderInlineTokens(part.slice(2, -2))}
         </strong>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={idx} className="italic">
+          {renderInlineTokens(part.slice(1, -1))}
+        </em>
       );
     }
     if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
@@ -188,6 +195,7 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState<"chats" | "dashboards">("chats");
   const [savedDashboards, setSavedDashboards] = useState<SavedDashboard[]>([]);
   const [loadingDashboards, setLoadingDashboards] = useState(false);
+  const [dashboardsError, setDashboardsError] = useState<string | null>(null);
   const [activeDashboard, setActiveDashboard] = useState<DashboardSpec | null>(null);
   const [activeSavedDashboardId, setActiveSavedDashboardId] = useState<string | null>(null);
   const [refreshingDashboard, setRefreshingDashboard] = useState(false);
@@ -239,6 +247,7 @@ export default function App() {
 
   async function fetchSavedDashboards() {
     setLoadingDashboards(true);
+    setDashboardsError(null);
     try {
       const res = await fetch("/api/dashboards", { credentials: "include" });
       if (res.status === 401) {
@@ -248,9 +257,11 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setSavedDashboards(Array.isArray(data.dashboards) ? data.dashboards : []);
+      } else {
+        setDashboardsError("Gagal memuat daftar dashboard. Coba lagi nanti.");
       }
     } catch {
-      // ignore
+      setDashboardsError("Gagal terhubung ke server untuk memuat dashboard.");
     } finally {
       setLoadingDashboards(false);
     }
@@ -736,6 +747,8 @@ export default function App() {
             </div>
             {loadingDashboards ? (
               <p className="px-1 py-3 text-xs text-slate-500">Memuat dashboard...</p>
+            ) : dashboardsError ? (
+              <p className="px-1 py-3 text-xs text-red-600">{dashboardsError}</p>
             ) : savedDashboards.length === 0 ? (
               <p className="px-1 py-3 text-xs text-slate-500">
                 Belum ada dashboard tersimpan. Buat dashboard lalu klik Pin Dashboard.
@@ -1061,7 +1074,7 @@ export default function App() {
             {/* Messages / Empty State */}
             <main className="flex-1 overflow-y-auto">
           {messages.length === 0 ? (
-            <div className="mx-auto flex h-full max-w-3xl flex-col items-center justify-center px-4 py-10">
+            <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center px-4 py-6 sm:py-10">
               <div className="mb-3 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sm font-semibold text-white shadow-sm">
                 CS
               </div>

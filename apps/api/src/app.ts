@@ -347,13 +347,17 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
     if ("error" in auth) return auth.error;
     const { appDb, currentUser } = auth.ctx;
 
-    const rows = await appDb.db
-      .select()
-      .from(savedDashboards)
-      .where(eq(savedDashboards.userId, currentUser.id))
-      .orderBy(desc(savedDashboards.updatedAt));
+    try {
+      const rows = await appDb.db
+        .select()
+        .from(savedDashboards)
+        .where(eq(savedDashboards.userId, currentUser.id))
+        .orderBy(desc(savedDashboards.updatedAt));
 
-    return c.json({ dashboards: rows.map(formatDashboard) }, 200);
+      return c.json({ dashboards: rows.map(formatDashboard) }, 200);
+    } catch {
+      return c.json({ error: "Gagal memuat daftar dashboard." }, 500);
+    }
   });
 
   app.post("/api/dashboards", async (c) => {

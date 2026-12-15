@@ -7,7 +7,7 @@
 
 ## Verification
 - Run `bun test apps/api/src` during backend iteration, and run `bun run check` (`tsc --noEmit` on `apps/api`, `bun test apps/api/src`, and `bun run build:web`) once before committing. When running parallel subagents in the same workspace, run targeted `bun test <file>` per subagent and `bun run check` once after all complete.
-- For changes touching `apps/web` UI, run a quick `/browser` visual & interactive smoke check (desktop + mobile) before finishing, including verifying assistant markdown rendering (inline code, bold, and bullet lists) has no literal markdown syntax (`*`, `` ` ``) leaked into the UI.
+- For changes touching `apps/web` UI, run a quick `/browser` visual & interactive smoke check (desktop + mobile) before finishing (see [CODING_STANDARDS.md](CODING_STANDARDS.md) for UI review rules).
 - Wire new guardrails, validators, or semantic rules into `apps/api/src/app.ts` and cover them with unit tests (never leave them as uncalled helpers).
 - Always wire `requireAuth` on new `/api/*` routes (enforced by `auth-routes.test.ts`), keep `CODING_STANDARDS.md` rules DRY, and verify any SQL filter/slicer injection against `db/init/01-schema.sql` without mutating base widget SQL.
 - Installing npm/bun packages (`npm install` / `bun add`) requires network access (`BypassSandbox: true`); never leave `package-lock.json` in this Bun workspace.
@@ -16,7 +16,8 @@
 - Keep `.env.example` default `DATABASE_URL` in sync with `docker-compose.yml` credentials.
 - In Windows sandboxed runs, `git checkout -b` may fail on `.git/refs/heads/` lock permissions; work on the current branch if branch creation is blocked.
 - Always read and follow `.agents/skills/design-taste-frontend/SKILL.md` for visual craft when editing `apps/web` (see [CODING_STANDARDS.md](CODING_STANDARDS.md) for app-UI scope and review rules).
-- **Cloudflare Workers:** Run `bun run check:worker` (`wrangler deploy --dry-run`) when touching `apps/api/src/worker.ts` or shared code, and `bun run db:init` to initialize/seed `DATABASE_URL` from `db/init/`.
+- **Cloudflare Workers:** Run `bun run check:worker` (`wrangler deploy --dry-run`) when touching `apps/api/src/worker.ts` or shared code, apply D1 migrations before deploying when adding new tables, and run `bun run db:init` to initialize/seed `DATABASE_URL` from `db/init/`.
+- **Windows PowerShell:** `rg` is not installed; use `Get-ChildItem -Path ... -Recurse -Include ... | Select-String` for recursive code searches.
 
 ## Agent skills
 
