@@ -324,7 +324,9 @@ export default function App() {
         credentials: "include",
         body: JSON.stringify({
           title: activeDashboard.title,
-          widgets: activeDashboard.widgets,
+          widgets: activeDashboard.widgets.map(
+            ({ rows: _rows, columns: _columns, ...w }) => w,
+          ),
           slicers: activeDashboard.slicer ? [activeDashboard.slicer] : [],
           sourceSessionId: activeSessionId,
         }),

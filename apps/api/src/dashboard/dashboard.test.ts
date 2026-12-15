@@ -42,7 +42,7 @@ describe("Dashboard Spec, Slicer & Executor", () => {
     });
 
     expect(filtered).toBe(
-      "SELECT c.nama_cabang, SUM(s.nilai_stok) AS total FROM fact_inventory s JOIN dim_cabang c ON s.cabang_id = c.cabang_id WHERE tanggal_snapshot >= '2026-02-01' AND nama_cabang = 'Bandung' AND divisi_id IN (SELECT divisi_id FROM dim_divisi WHERE nama_divisi = 'Pharma') GROUP BY c.nama_cabang"
+      "SELECT c.nama_cabang, SUM(s.nilai_stok) AS total FROM fact_inventory s JOIN dim_cabang c ON s.cabang_id = c.cabang_id WHERE tanggal_snapshot >= '2026-02-01' AND nama_cabang = 'Bandung' GROUP BY c.nama_cabang"
     );
 
     const poSql = "SELECT COUNT(*) FROM fact_purchasing JOIN dim_divisi ON fact_purchasing.divisi_id = dim_divisi.divisi_id";

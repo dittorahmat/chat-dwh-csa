@@ -36,10 +36,16 @@ function buildDimensionCondition(
   columnName: string,
   fkColumn: string,
   escapedValue: string
-): string {
+): string | null {
   if (new RegExp(`\\b${tableName}\\b`, "i").test(sql)) {
     const colRef = hasTableAlias(sql, tableName) ? columnName : `${tableName}.${columnName}`;
     return `${colRef} = '${escapedValue}'`;
+  }
+  if (
+    tableName === "dim_divisi" &&
+    !/\b(?:fact_penjualan|dim_sku|dim_salesman)\b/i.test(sql)
+  ) {
+    return null;
   }
   return `${fkColumn} IN (SELECT ${idColumn} FROM ${tableName} WHERE ${columnName} = '${escapedValue}')`;
 }
@@ -65,28 +71,26 @@ export function buildSlicerConditions(slicer?: SlicerState, sql = ""): string[] 
     conditions.push(`${dateCol} <= '${slicer.dateTo.trim()}'`);
   }
   if (slicer.cabang && slicer.cabang.trim().length > 0) {
-    conditions.push(
-      buildDimensionCondition(
-        sql,
-        "dim_cabang",
-        "cabang_id",
-        "nama_cabang",
-        "cabang_id",
-        escapeSqlString(slicer.cabang.trim())
-      )
+    const cond = buildDimensionCondition(
+      sql,
+      "dim_cabang",
+      "cabang_id",
+      "nama_cabang",
+      "cabang_id",
+      escapeSqlString(slicer.cabang.trim())
     );
+    if (cond) conditions.push(cond);
   }
   if (slicer.divisi && slicer.divisi.trim().length > 0) {
-    conditions.push(
-      buildDimensionCondition(
-        sql,
-        "dim_divisi",
-        "divisi_id",
-        "nama_divisi",
-        "divisi_id",
-        escapeSqlString(slicer.divisi.trim())
-      )
+    const cond = buildDimensionCondition(
+      sql,
+      "dim_divisi",
+      "divisi_id",
+      "nama_divisi",
+      "divisi_id",
+      escapeSqlString(slicer.divisi.trim())
     );
+    if (cond) conditions.push(cond);
   }
 
   return conditions;

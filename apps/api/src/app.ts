@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { and, asc, desc, eq, exists, like, or } from "drizzle-orm";
 import { createLLMProvider, truncateTitle, type ChatMessage, type LLMProvider } from "./llm/provider";
@@ -93,8 +93,10 @@ export function createApp(
   llm?: LLMProvider,
   options?: AppOptions
 ) {
+type AppVariables = { user: { id: string } | undefined; session: unknown };
+
   const app = new Hono<{
-    Variables: { user: { id: string } | undefined; session: unknown };
+    Variables: AppVariables;
   }>();
   const semanticDictionary = options?.semanticDictionary ?? new SemanticDictionary();
   const resolveLlm = () => llm ?? createLLMProvider(options?.env);
@@ -314,7 +316,7 @@ export function createApp(
     };
   }
 
-  const requireAppUser = (c: any) => {
+  const requireAppUser = (c: Context<{ Variables: AppVariables }>) => {
     const ctx = getAppUser(c);
     if (!ctx) {
       return { error: c.json({ error: "Unauthorized" }, 401) } as const;
