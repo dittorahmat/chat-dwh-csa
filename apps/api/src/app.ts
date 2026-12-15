@@ -625,24 +625,28 @@ export function createApp(
       const systemPrompt = semanticDictionary.buildSystemPrompt();
 
       if (isDashboardMode && activeLlm.generateDashboard) {
-        const rawDashboard = await activeLlm.generateDashboard(
-          message,
-          systemPrompt,
-          history,
-          currentDashboard
-        );
-        const executedWidgets = await executeDashboardWidgets(
-          rawDashboard.widgets,
-          db,
-          semanticDictionary.getRegistry(),
-          rawDashboard.slicer
-        );
-        const dashboard: DashboardSpec = {
-          ...rawDashboard,
-          widgets: executedWidgets,
-        };
-        const answer = dashboard.summary ?? `Dashboard "${dashboard.title}" berhasil dibuat.`;
-        return respondAndPersist(answer, { dashboard });
+        try {
+          const rawDashboard = await activeLlm.generateDashboard(
+            message,
+            systemPrompt,
+            history,
+            currentDashboard
+          );
+          const executedWidgets = await executeDashboardWidgets(
+            rawDashboard.widgets,
+            db,
+            semanticDictionary.getRegistry(),
+            rawDashboard.slicer
+          );
+          const dashboard: DashboardSpec = {
+            ...rawDashboard,
+            widgets: executedWidgets,
+          };
+          const answer = dashboard.summary ?? `Dashboard "${dashboard.title}" berhasil dibuat.`;
+          return respondAndPersist(answer, { dashboard });
+        } catch (err) {
+          console.warn("Dashboard generation failed, falling back to single-SQL chat:", err);
+        }
       }
 
       const rawSql = await activeLlm.generateSQL(message, systemPrompt, history);

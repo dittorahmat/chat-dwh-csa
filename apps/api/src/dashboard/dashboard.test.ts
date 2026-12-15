@@ -164,6 +164,41 @@ describe("Dashboard Spec, Slicer & Executor", () => {
     expect(body.dashboard.widgets).toHaveLength(2);
   });
 
+  it("POST /api/chat with mode: 'dashboard' falls back to generateSQL and returns 200 when generateDashboard throws", async () => {
+    const mockDb: DwhClient = {
+      ping: mock(async () => true),
+      executeQuery: mock(async () => ({ columns: ["total"], rows: [{ total: 123 }] })),
+    };
+
+    const generateDashboardMock = mock(async () => {
+      throw new Error("Invalid JSON from LLM");
+    });
+    const generateSQLMock = mock(async () => "SELECT SUM(omzet_bersih) AS total FROM fact_penjualan");
+    const summarizeResultMock = mock(async () => "Total omzet adalah 123.");
+
+    const mockLlm: LLMProvider = {
+      generateSQL: generateSQLMock,
+      summarizeResult: summarizeResultMock,
+      generateDashboard: generateDashboardMock,
+    };
+
+    const app = createApp(mockDb, mockLlm);
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "Buatkan dashboard penjualan",
+        mode: "dashboard",
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(generateDashboardMock).toHaveBeenCalledTimes(1);
+    expect(generateSQLMock).toHaveBeenCalledTimes(1);
+    const body = (await res.json()) as { answer: string; sql?: string };
+    expect(body.answer).toBe("Total omzet adalah 123.");
+  });
+
   it("POST /api/dashboard/query re-executes widget SQL with SlicerState WHERE injection", async () => {
     const executedSqls: string[] = [];
     const mockDb: DwhClient = {
