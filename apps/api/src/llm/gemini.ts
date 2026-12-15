@@ -38,7 +38,8 @@ export class GeminiProvider implements LLMProvider {
 
   private async callGemini(
     systemPrompt: string,
-    contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }>
+    contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }>,
+    generationConfig: Record<string, unknown> = { temperature: 0.1 }
   ): Promise<string> {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${this.apiKey}`;
     const res = await this.fetchFn(url, {
@@ -47,7 +48,7 @@ export class GeminiProvider implements LLMProvider {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents,
-        generationConfig: { temperature: 0.1 },
+        generationConfig,
       }),
     });
 
@@ -111,7 +112,11 @@ export class GeminiProvider implements LLMProvider {
         parts: [{ text: formatHistoryEntry(msg) }],
       }));
     contents.push({ role: "user", parts: [{ text: userPrompt }] });
-    const raw = await this.callGemini(dashSystemPrompt, contents);
+    const raw = await this.callGemini(dashSystemPrompt, contents, {
+      responseMimeType: "application/json",
+      temperature: 0.1,
+      maxOutputTokens: 4096,
+    });
     return parseDashboardSpecResponse(raw);
   }
 }

@@ -105,9 +105,25 @@ export function stripMarkdownFences(raw: string): string {
   return (fenceMatch ? fenceMatch[1] : trimmed).trim();
 }
 
-export function parseDashboardSpecResponse(raw: string): DashboardSpec {
+function parseJsonResilient(raw: string): unknown {
   const cleaned = stripMarkdownFences(raw);
-  const parsed = JSON.parse(cleaned) as Partial<DashboardSpec>;
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    const candidate = start !== -1 && end > start ? cleaned.slice(start, end + 1) : cleaned;
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      const sanitized = candidate.replace(/[\u0000-\u001F]+/g, " ");
+      return JSON.parse(sanitized);
+    }
+  }
+}
+
+export function parseDashboardSpecResponse(raw: string): DashboardSpec {
+  const parsed = parseJsonResilient(raw) as Partial<DashboardSpec>;
   if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.widgets)) {
     throw new Error("LLM returned invalid DashboardSpec JSON: missing widgets array.");
   }
