@@ -9,6 +9,7 @@
 - Branch on structured `SQLValidationResult.reason` codes rather than matching raw error message substrings.
 - Always enforce both model-level and column-level `exposed !== false` checks when summarizing MDL metadata.
 - Verify SQL anomaly/insight queries cover all spec conditions (including trend and margin comparisons).
+- Avoid repeated `if`/`switch` cascades on union/enum types (e.g., `DbDialect`); centralize per-variant defaults and handlers in a single lookup map.
 
 ## Frontend (`apps/web`)
 - Keep frontend components DRY by extracting shared rendering helpers or parameterized loops for repeated UI elements (e.g., SVG axis labels in `DataChart.tsx`, `SidebarToggleIcon` in `App.tsx`, image export buttons in `MessageExportBar.tsx`).

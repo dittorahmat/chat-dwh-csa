@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  detectDialect,
   extractYamlFromResponse,
   formatSchemaForPrompt,
   generateMdlDraft,
@@ -10,12 +11,14 @@ import { parseMdlModelsYaml } from '../semantic/mdl';
 import type { LLMProvider } from '../llm/provider';
 
 describe('mdl-draft CLI helpers', () => {
-  it('parseCliArgs parses --table, --ddl, --out, and --schema', () => {
+  it('parseCliArgs parses --table, --ddl, --out, --schema, and --dialect', () => {
     expect(parseCliArgs(['--table', 'fact_penjualan'])).toEqual({
       table: 'fact_penjualan',
-      schema: 'public',
-      ddl: undefined,
-      out: undefined,
+    });
+    expect(parseCliArgs(['--table', 'fact_penjualan', '--dialect', 'mysql', '--schema', 'analytics'])).toEqual({
+      table: 'fact_penjualan',
+      dialect: 'mysql',
+      schema: 'analytics',
     });
 
     expect(
@@ -137,5 +140,43 @@ models:
     expect(capturedQuestion).toContain('promo_id (integer, PRIMARY KEY)');
     const models = parseMdlModelsYaml(yaml);
     expect(models[0]?.name).toBe('dim_promo');
+  });
+
+  it('detectDialect infers DBMS from DATABASE_URL or explicit --dialect', () => {
+    expect(detectDialect('postgresql://user:pass@localhost:5432/dwh')).toBe('postgres');
+    expect(detectDialect('mysql://user:pass@localhost:3306/dwh')).toBe('mysql');
+    expect(detectDialect('sqlite://./local.db')).toBe('sqlite');
+    expect(detectDialect('mssql://user:pass@localhost:1433/dwh')).toBe('mssql');
+    expect(detectDialect('postgres://localhost/db', 'sqlite')).toBe('sqlite');
+  });
+
+  it('parseDdlColumns supports MySQL backticks/KEYs and MSSQL bracketed identifiers', () => {
+    const mysqlDdl = `
+      CREATE TABLE \`dwh\`.\`dim_cabang\` (
+        \`cabang_id\` INT NOT NULL,
+        \`nama_cabang\` VARCHAR(100),
+        PRIMARY KEY (\`cabang_id\`),
+        KEY \`idx_nama\` (\`nama_cabang\`)
+      );
+    `;
+    const mysqlParsed = parseDdlColumns(mysqlDdl);
+    expect(mysqlParsed.tableName).toBe('dim_cabang');
+    expect(mysqlParsed.columns).toEqual([
+      { name: 'cabang_id', type: 'int', primaryKey: true },
+      { name: 'nama_cabang', type: 'varchar(100)', primaryKey: false },
+    ]);
+
+    const mssqlDdl = `
+      CREATE TABLE [dbo].[dim_salesman] (
+        [salesman_id] INT PRIMARY KEY,
+        [nama] NVARCHAR(120)
+      );
+    `;
+    const mssqlParsed = parseDdlColumns(mssqlDdl);
+    expect(mssqlParsed.tableName).toBe('dim_salesman');
+    expect(mssqlParsed.columns).toEqual([
+      { name: 'salesman_id', type: 'int', primaryKey: true },
+      { name: 'nama', type: 'nvarchar(120)', primaryKey: false },
+    ]);
   });
 });

@@ -16,11 +16,14 @@ export interface TableSchemaMetadata {
   columns: ColumnMetadata[];
 }
 
+export type DbDialect = 'postgres' | 'mysql' | 'sqlite' | 'mssql';
+
 export interface CliArgs {
   table?: string;
   ddl?: string;
   out?: string;
-  schema: string;
+  schema?: string;
+  dialect?: DbDialect;
 }
 
 const MDL_DRAFT_SYSTEM_PROMPT = `You are a data warehouse semantic modeling assistant.
@@ -41,8 +44,39 @@ Rules:
 - Include every column from the provided metadata.
 - Do not invent columns that are not in the metadata.`;
 
+export function detectDialect(databaseUrl: string, explicitDialect?: string): DbDialect {
+  if (explicitDialect) {
+    const norm = explicitDialect.toLowerCase();
+    if (norm === 'pg' || norm === 'postgres' || norm === 'postgresql') return 'postgres';
+    if (norm === 'mysql' || norm === 'mariadb') return 'mysql';
+    if (norm === 'sqlite' || norm === 'sqlite3') return 'sqlite';
+    if (norm === 'mssql' || norm === 'sqlserver') return 'mssql';
+    throw new Error(`Unsupported --dialect "${explicitDialect}". Supported: postgres, mysql, sqlite, mssql`);
+  }
+
+  const lower = databaseUrl.toLowerCase();
+  if (lower.startsWith('postgres://') || lower.startsWith('postgresql://')) return 'postgres';
+  if (lower.startsWith('mysql://') || lower.startsWith('mariadb://')) return 'mysql';
+  if (
+    lower.startsWith('sqlite://') ||
+    lower.startsWith('file:') ||
+    lower.endsWith('.db') ||
+    lower.endsWith('.sqlite') ||
+    lower.endsWith('.sqlite3')
+  ) {
+    return 'sqlite';
+  }
+  if (lower.startsWith('mssql://') || lower.startsWith('sqlserver://')) return 'mssql';
+
+  return 'postgres';
+}
+
+export function defaultSchemaForDialect(dialect: DbDialect): string | undefined {
+  return DIALECT_CONFIG[dialect].defaultSchema;
+}
+
 export function parseCliArgs(argv: string[]): CliArgs {
-  const args: CliArgs = { schema: 'public' };
+  const args: CliArgs = {};
 
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
@@ -59,11 +93,16 @@ export function parseCliArgs(argv: string[]): CliArgs {
     } else if (flag === '--schema' && value) {
       args.schema = value;
       i += 1;
+    } else if (flag === '--dialect' && value) {
+      args.dialect = detectDialect('', value);
+      i += 1;
     }
   }
 
   if (!args.table && !args.ddl) {
-    throw new Error('Usage: bun run mdl:draft --table <table_name> [--schema public] [--out <file.yml>] OR --ddl <file.sql>');
+    throw new Error(
+      'Usage: bun run mdl:draft --table <table_name> [--schema <schema>] [--dialect <postgres|mysql|sqlite|mssql>] [--out <file.yml>] OR --ddl <file.sql>'
+    );
   }
 
   return args;
@@ -71,7 +110,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
 
 export function parseDdlColumns(ddlText: string, fallbackTableName?: string): TableSchemaMetadata {
   const tableMatch = ddlText.match(
-    /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[\w"]+\.)?["`]?(\w+)["`]?\s*\(([\s\S]*)\)\s*;?/i
+    /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[\w"`\[\]]+\.)?["`\[\]]?(\w+)["`\]\]]?\s*\(([\s\S]*)\)\s*;?/i
   );
   if (!tableMatch) {
     throw new Error('Could not parse CREATE TABLE statement from DDL');
@@ -83,12 +122,12 @@ export function parseDdlColumns(ddlText: string, fallbackTableName?: string): Ta
 
   const addPrimaryKeyColumns = (colList: string) => {
     for (const col of colList.split(',')) {
-      tablePkCols.add(col.replace(/["`\s]/g, '').toLowerCase());
+      tablePkCols.add(col.replace(/["`\[\]\s]/g, '').toLowerCase());
     }
   };
 
   const pkConstraintMatch = body.match(/PRIMARY\s+KEY\s*\(([^)]+)\)/i);
-  if (pkConstraintMatch && !/^\s*\w+\s+\w+/i.test(pkConstraintMatch[0])) {
+  if (pkConstraintMatch) {
     addPrimaryKeyColumns(pkConstraintMatch[1]!);
   }
 
@@ -110,7 +149,7 @@ export function parseDdlColumns(ddlText: string, fallbackTableName?: string): Ta
   if (current.trim()) parts.push(current.trim());
 
   for (const part of parts) {
-    if (/^(PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK|CONSTRAINT)\b/i.test(part)) {
+    if (/^(PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE(?:\s+KEY|\s+INDEX)?|FULLTEXT(?:\s+KEY|\s+INDEX)?|SPATIAL(?:\s+KEY|\s+INDEX)?|KEY|INDEX|CHECK|CONSTRAINT)\b/i.test(part)) {
       const pkMatch = part.match(/^PRIMARY\s+KEY\s*\(([^)]+)\)/i);
       if (pkMatch) {
         addPrimaryKeyColumns(pkMatch[1]!);
@@ -118,7 +157,7 @@ export function parseDdlColumns(ddlText: string, fallbackTableName?: string): Ta
       continue;
     }
 
-    const colMatch = part.match(/^["`]?(\w+)["`]?\s+([a-zA-Z0-9_]+(?:\s*\([^)]+\))?)/i);
+    const colMatch = part.match(/^["`\[]?(\w+)["`\]]?\s+([a-zA-Z0-9_]+(?:\s*\([^)]+\))?)/i);
     if (!colMatch) continue;
 
     const name = colMatch[1]!;
@@ -154,7 +193,7 @@ export function extractYamlFromResponse(raw: string): string {
   return `${cleaned}\n`;
 }
 
-export async function fetchColumnsFromInformationSchema(
+export async function fetchColumnsFromPostgres(
   tableName: string,
   schemaName: string,
   databaseUrl: string
@@ -184,16 +223,86 @@ export async function fetchColumnsFromInformationSchema(
   }
 }
 
+export async function fetchColumnsFromSqlite(tableName: string, databaseUrl: string): Promise<ColumnMetadata[]> {
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(tableName)) {
+    throw new Error(`Invalid SQLite table name "${tableName}"`);
+  }
+  const { Database } = await import('bun:sqlite');
+  const filePath = databaseUrl.replace(/^sqlite:\/\//i, '').replace(/^file:/i, '');
+  const db = new Database(filePath, { readonly: true });
+  try {
+    // Metadata-only query: NEVER SELECT from DWH row data
+    const rows = db.query(`PRAGMA table_info("${tableName}")`).all() as Array<{
+      name: string;
+      type: string;
+      pk: number;
+    }>;
+
+    if (rows.length === 0) {
+      throw new Error(`No columns found in SQLite table "${tableName}"`);
+    }
+
+    return rows.map((row) => ({
+      name: row.name,
+      type: (row.type || 'text').toLowerCase(),
+      primaryKey: row.pk > 0,
+    }));
+  } finally {
+    db.close();
+  }
+}
+
+interface DialectConfig {
+  defaultSchema?: string;
+  fetchColumns?: (tableName: string, schemaName: string | undefined, databaseUrl: string) => Promise<ColumnMetadata[]>;
+}
+
+const DIALECT_CONFIG: Record<DbDialect, DialectConfig> = {
+  postgres: {
+    defaultSchema: 'public',
+    fetchColumns: (tableName, schemaName, databaseUrl) =>
+      fetchColumnsFromPostgres(tableName, schemaName ?? 'public', databaseUrl),
+  },
+  sqlite: {
+    fetchColumns: (tableName, _schemaName, databaseUrl) => fetchColumnsFromSqlite(tableName, databaseUrl),
+  },
+  mysql: {},
+  mssql: {
+    defaultSchema: 'dbo',
+  },
+};
+
+export async function fetchColumnsMetadata(
+  tableName: string,
+  schemaName: string | undefined,
+  databaseUrl: string,
+  explicitDialect?: DbDialect
+): Promise<ColumnMetadata[]> {
+  const dialect = explicitDialect ?? detectDialect(databaseUrl);
+  const config = DIALECT_CONFIG[dialect];
+  const resolvedSchema = schemaName ?? config.defaultSchema;
+
+  if (config.fetchColumns) {
+    return config.fetchColumns(tableName, resolvedSchema, databaseUrl);
+  }
+
+  throw new Error(
+    `Live metadata inspection for dialect "${dialect}" requires a dialect-specific driver not bundled in this workspace. Export the table DDL and run: bun run mdl:draft --ddl <path/to/schema.sql>`
+  );
+}
+
 export interface GenerateMdlDraftOptions {
   table?: string;
   schema?: string;
+  dialect?: DbDialect;
   ddlText?: string;
   llmProvider?: LLMProvider;
   fetchColumns?: (table: string, schema: string) => Promise<ColumnMetadata[]>;
 }
 
 export async function generateMdlDraft(options: GenerateMdlDraftOptions): Promise<string> {
-  const schemaName = options.schema ?? 'public';
+  const dialect = options.dialect ?? (process.env.DATABASE_URL ? detectDialect(process.env.DATABASE_URL) : 'postgres');
+  const schemaName = options.schema ?? defaultSchemaForDialect(dialect) ?? 'public';
   let tableSchema: TableSchemaMetadata;
 
   if (options.ddlText) {
@@ -206,7 +315,7 @@ export async function generateMdlDraft(options: GenerateMdlDraftOptions): Promis
         if (!dbUrl) {
           throw new Error('DATABASE_URL is required when --ddl is not provided');
         }
-        return fetchColumnsFromInformationSchema(tbl, sch, dbUrl);
+        return fetchColumnsMetadata(tbl, sch, dbUrl, options.dialect);
       });
     const columns = await fetcher(options.table, schemaName);
     tableSchema = { tableName: options.table, columns };
@@ -226,6 +335,7 @@ async function main(): Promise<void> {
   const yaml = await generateMdlDraft({
     table: args.table,
     schema: args.schema,
+    dialect: args.dialect,
     ddlText,
   });
 
