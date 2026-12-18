@@ -142,3 +142,30 @@ relationships:
       model: dim_pelanggan
       column: pelanggan_id
     cardinality: MANY_TO_ONE
+
+  - name: sales_targets_to_cabang
+    from:
+      model: fact_sales_targets
+      column: cabang_id
+    to:
+      model: dim_cabang
+      column: cabang_id
+    cardinality: MANY_TO_ONE
+
+  - name: sales_targets_to_divisi
+    from:
+      model: fact_sales_targets
+      column: divisi_id
+    to:
+      model: dim_divisi
+      column: divisi_id
+    cardinality: MANY_TO_ONE
+
+  - name: sales_targets_to_salesman
+    from:
+      model: fact_sales_targets
+      column: salesman_id
+    to:
+      model: dim_salesman
+      column: salesman_id
+    cardinality: MANY_TO_ONE

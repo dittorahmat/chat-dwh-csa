@@ -79,4 +79,36 @@ models:
     expect(badCol.valid).toBe(false);
     expect(badCol.error).toContain('column "fact_penjualan.secret_margin" is hidden');
   });
+
+  it("allows EXTRACT(YEAR FROM alias.col) without mistaking alias for a table", () => {
+    const registry = {
+      models: new Map(),
+      relationships: [],
+      exposedColumnsByTable: new Map([
+        ["fact_sales_targets", new Set(["target_id", "tanggal", "cabang_id", "target_omzet"])],
+        ["dim_cabang", new Set(["cabang_id", "nama_cabang"])],
+      ]),
+    };
+    const res = validateSQL(
+      "SELECT c.nama_cabang, SUM(t.target_omzet) FROM fact_sales_targets t JOIN dim_cabang c ON c.cabang_id = t.cabang_id WHERE EXTRACT(YEAR FROM t.tanggal) = 2026 GROUP BY c.nama_cabang",
+      registry
+    );
+    expect(res.valid).toBe(true);
+  });
+
+  it("still rejects unexposed tables in subqueries nested inside EXTRACT", () => {
+    const registry = {
+      models: new Map(),
+      relationships: [],
+      exposedColumnsByTable: new Map([
+        ["fact_sales_targets", new Set(["target_id", "tanggal", "cabang_id", "target_omzet"])],
+      ]),
+    };
+    const res = validateSQL(
+      "SELECT SUM(target_omzet) FROM fact_sales_targets WHERE EXTRACT(YEAR FROM (SELECT created_at FROM users LIMIT 1)) = 2026",
+      registry
+    );
+    expect(res.valid).toBe(false);
+    expect(res.reason).toBe("unexposed_table");
+  });
 });

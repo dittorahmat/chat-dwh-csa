@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  loadMdlFromDir,
   parseMdlModelsYaml,
   parseMdlRelationshipsYaml,
   validateMdlRegistry,
 } from './mdl';
+import { buildSlicerConditions } from '../dashboard/slicer';
 
 describe('MDL Schema & Cross-Reference Validator', () => {
   test('parses valid models YAML and validates cross-module relationships', () => {
@@ -116,5 +118,27 @@ relationships:
     expect(() => validateMdlRegistry(models, relationships)).toThrow(
       'unknown column "fact_penjualan.wrong_col"'
     );
+  });
+
+  test('production fact_* models include a date column for slicer compatibility', () => {
+    const registry = loadMdlFromDir(import.meta.dir);
+    for (const [name, model] of registry.models) {
+      if (!name.startsWith('fact_')) continue;
+      const hasDateCol = model.columns.some(
+        (c) => c.type === 'date' && ['tanggal', 'tanggal_snapshot', 'tanggal_po'].includes(c.name)
+      );
+      expect(hasDateCol).toBe(true);
+    }
+  });
+
+  test('production fact_* models with divisi_id are supported by slicer.ts', () => {
+    const registry = loadMdlFromDir(import.meta.dir);
+    for (const [name, model] of registry.models) {
+      if (!name.startsWith('fact_')) continue;
+      const hasDivisiId = model.columns.some((c) => c.name === 'divisi_id');
+      if (!hasDivisiId) continue;
+      const conditions = buildSlicerConditions({ divisi: 'FMCG' }, `SELECT * FROM ${model.table}`);
+      expect(conditions.some((c) => c.includes('dim_divisi'))).toBe(true);
+    }
   });
 });

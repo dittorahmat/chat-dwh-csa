@@ -43,7 +43,7 @@ function buildDimensionCondition(
   }
   if (
     tableName === "dim_divisi" &&
-    !/\b(?:fact_penjualan|dim_sku|dim_salesman)\b/i.test(sql)
+    !/\b(?:fact_penjualan|fact_sales_targets|dim_sku|dim_salesman)\b/i.test(sql)
   ) {
     return null;
   }

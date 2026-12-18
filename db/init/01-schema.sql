@@ -105,6 +105,16 @@ CREATE TABLE IF NOT EXISTS fact_aging_ar (
   total_piutang NUMERIC(16, 2) GENERATED ALWAYS AS (belum_jatuh_tempo + aging_1_30 + aging_31_60 + aging_61_90 + aging_gt_90) STORED
 );
 
+CREATE TABLE IF NOT EXISTS fact_sales_targets (
+  target_id BIGSERIAL PRIMARY KEY,
+  tanggal DATE NOT NULL,
+  cabang_id INT NOT NULL REFERENCES dim_cabang(cabang_id),
+  divisi_id INT NOT NULL REFERENCES dim_divisi(divisi_id),
+  salesman_id INT NOT NULL REFERENCES dim_salesman(salesman_id),
+  target_omzet NUMERIC(16, 2) NOT NULL,
+  UNIQUE (tanggal, salesman_id)
+);
+
 -- 4. Grant read-only permissions to csap_readonly
 GRANT USAGE ON SCHEMA public TO csap_readonly;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO csap_readonly;

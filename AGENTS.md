@@ -10,6 +10,7 @@
 - For changes touching `apps/web` UI, run a quick `/browser` visual & interactive smoke check (desktop + mobile) before finishing (see [CODING_STANDARDS.md](CODING_STANDARDS.md) for UI review rules).
 - Wire new guardrails, validators, or semantic rules into `apps/api/src/app.ts` and cover them with unit tests (never leave them as uncalled helpers).
 - Always wire `requireAuth` on new `/api/*` routes (enforced by `auth-routes.test.ts`), keep `CODING_STANDARDS.md` rules DRY, and verify any SQL filter/slicer injection against `db/init/01-schema.sql` without mutating base widget SQL.
+- New DWH `fact_*` tables must include a `DATE` column (`tanggal`, `tanggal_snapshot`, or `tanggal_po`) and be registered in `slicer.ts` when they have `divisi_id` (enforced by `mdl.test.ts`).
 - Installing npm/bun packages (`npm install` / `bun add`) requires network access (`BypassSandbox: true`); never leave `package-lock.json` in this Bun workspace.
 - Run `/code-review` (use `git status -uall --short` so untracked test files are visible) or check [CODING_STANDARDS.md](CODING_STANDARDS.md) before committing.
 - Keep `.gitignore` intact; never stage `node_modules/`, `dist/`, `.env`, `*.tsbuildinfo`, or `.scratch/`.

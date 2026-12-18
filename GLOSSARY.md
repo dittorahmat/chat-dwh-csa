@@ -23,6 +23,9 @@ Istilah bisnis dan domain yang digunakan pada sistem Chatbot DWH untuk segmen Di
 - **Slow-Moving / Dead Stock**: SKU dengan pergerakan penjualan sangat rendah atau tanpa transaksi penjualan dalam periode tertentu (misalnya > 90 hari).
 - **Days of Inventory (DOI)**: Estimasi berapa hari stok saat ini akan habis berdasarkan rata-rata penjualan harian.
 - **Aging AR (Account Receivable Aging)**: Pengelompokan piutang pelanggan berdasarkan umur jatuh tempo (misalnya: belum jatuh tempo, 1–30 hari, 31–60 hari, 61–90 hari, > 90 hari).
+- **Target Penjualan (Sales Target)**: Nilai target omzet yang ditetapkan untuk setiap **Salesman** pada periode bulan tertentu di cabang/divisinya.
+- **Sales Achievement**: Persentase pencapaian realisasi **Omzet Bersih** terhadap **Target Penjualan** pada periode yang sama.
+- **Purchase Order (PO) & Lead Time**: Dokumen pemesanan barang ke **Principal / Supplier** beserta selisih hari antara tanggal PO dan tanggal penerimaan barang di gudang (*lead time*).
 
 ## Konsep Antarmuka & BI
 

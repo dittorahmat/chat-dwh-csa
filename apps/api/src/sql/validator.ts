@@ -69,7 +69,13 @@ export function validateSQL(
   }
 
   if (mdlRegistry) {
-    const tableMatches = cleaned.matchAll(/\b(?:FROM|JOIN)\s+([a-zA-Z_][a-zA-Z0-9_]*)/gi);
+    // Strip simple EXTRACT(<field> FROM <col>) so its internal FROM keyword isn't mistaken for a table reference,
+    // without stripping nested subqueries like EXTRACT(YEAR FROM (SELECT ... FROM users)).
+    const sqlForTableScan = cleaned.replace(
+      /\bEXTRACT\s*\(\s*[a-zA-Z_]+\s+FROM\s+[a-zA-Z_][a-zA-Z0-9_.]*\s*\)/gi,
+      ""
+    );
+    const tableMatches = sqlForTableScan.matchAll(/\b(?:FROM|JOIN)\s+([a-zA-Z_][a-zA-Z0-9_]*)/gi);
     for (const match of tableMatches) {
       const tableName = match[1];
       if (!mdlRegistry.exposedColumnsByTable.has(tableName)) {
