@@ -232,8 +232,61 @@ export function registerMdlStudioRoutes(
     const merged = mergeIntrospectedSchema(current.models, introspectedTables);
     await saveModelsWithStatusToAppDb(appDb, merged.models);
 
+    let relationshipsAdded = 0;
+    if (!Array.isArray(body.tables) || body.tables.length === 0) {
+      try {
+        const client = await resolveActiveDwhClient();
+        const fkResult = await client.executeQuery(`
+          SELECT
+            tc.constraint_name,
+            kcu.table_name AS from_table,
+            kcu.column_name AS from_column,
+            ccu.table_name AS to_table,
+            ccu.column_name AS to_column
+          FROM information_schema.table_constraints AS tc
+          JOIN information_schema.key_column_usage AS kcu
+            ON tc.constraint_name = kcu.constraint_name
+            AND tc.table_schema = kcu.table_schema
+          JOIN information_schema.constraint_column_usage AS ccu
+            ON ccu.constraint_name = tc.constraint_name
+            AND ccu.table_schema = tc.table_schema
+          WHERE tc.constraint_type = 'FOREIGN KEY'
+            AND tc.table_schema = 'public'
+        `);
+        const now = new Date();
+        for (const row of fkResult.rows) {
+          const fromModel = String(row.from_table ?? '');
+          const fromColumn = String(row.from_column ?? '');
+          const toModel = String(row.to_table ?? '');
+          const toColumn = String(row.to_column ?? '');
+          if (!fromModel || !fromColumn || !toModel || !toColumn) continue;
+          const relName = `${fromModel}_${fromColumn}_to_${toModel}`;
+          await appDb.db
+            .insert(mdlRelationships)
+            .values({
+              id: relName,
+              name: relName,
+              fromModel,
+              fromColumn,
+              toModel,
+              toColumn,
+              cardinality: 'MANY_TO_ONE',
+              description: `Auto-detected foreign key (${fromModel}.${fromColumn} → ${toModel}.${toColumn})`,
+              updatedAt: now,
+            })
+            .onConflictDoNothing();
+          relationshipsAdded += 1;
+        }
+        if (relationshipsAdded > 0) {
+          invalidateMdlRegistryCache();
+        }
+      } catch {
+        // Ignore FK introspection errors if DB user lacks constraint metadata privileges
+      }
+    }
+
     return c.json({
-      summary: merged.summary,
+      summary: { ...merged.summary, relationshipsAdded },
       models: merged.models,
     });
   });
