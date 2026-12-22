@@ -785,6 +785,7 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
     requireAuth: requireAuthMiddleware,
     getAppDb: () => options?.appDb,
     dwhClient: db,
+    resolveLlm,
     getEncryptionKey: () =>
       options?.env?.SETTINGS_ENCRYPTION_KEY ?? process.env.SETTINGS_ENCRYPTION_KEY ?? "dev-local-key",
   });

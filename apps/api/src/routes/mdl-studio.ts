@@ -21,6 +21,8 @@ import {
 import { mergeIntrospectedSchema, type IntrospectedTable } from '../semantic/mdl-merge';
 import type { MdlCardinality } from '../semantic/mdl';
 import type { DwhClient } from '../app';
+import type { LLMProvider } from '../llm/provider';
+import { stripMarkdownFences } from '../llm/provider';
 
 const VALID_CARDINALITIES = new Set<string>([
   'ONE_TO_ONE',
@@ -33,6 +35,7 @@ export interface MdlStudioRouteDeps {
   requireAuth: MiddlewareHandler;
   getAppDb: () => AppDb | undefined;
   dwhClient: DwhClient;
+  resolveLlm?: () => LLMProvider;
   getEncryptionKey: () => string;
 }
 
@@ -456,5 +459,116 @@ export function registerMdlStudioRoutes(
     if (!appDb) return c.json({ error: 'App DB not configured' }, 500);
     await deleteMdlRelationship(appDb, c.req.param('name'));
     return c.json({ ok: true });
+  });
+
+  app.post('/api/mdl/auto-enrich', deps.requireAuth, requireAdmin, async (c) => {
+    const appDb = deps.getAppDb();
+    if (!appDb) return c.json({ error: 'App DB not configured' }, 500);
+    if (!deps.resolveLlm) {
+      return c.json({ error: 'LLM provider not configured' }, 500);
+    }
+
+    const body = await c.req
+      .json<{ modelName?: string }>()
+      .catch(() => ({} as { modelName?: string }));
+
+    const current = await listMdlModelsWithStatus(appDb);
+    const targets = current.models.filter((m) => {
+      if (body.modelName && m.name !== body.modelName) return false;
+      const missingDesc = !m.description || m.description.trim().length === 0;
+      const missingMetrics = !m.metrics || m.metrics.length === 0;
+      return missingDesc || missingMetrics;
+    });
+
+    if (targets.length === 0) {
+      return c.json({
+        enrichedModels: 0,
+        metricsAdded: 0,
+        message: 'Semua tabel sudah memiliki deskripsi dan metrik.',
+      });
+    }
+
+    const llm = deps.resolveLlm();
+    let enrichedModels = 0;
+    let metricsAdded = 0;
+    const now = new Date();
+
+    for (const model of targets) {
+      const colList = model.columns
+        .map((col) => `- ${col.name} (${col.type})`)
+        .join('\n');
+      const prompt = [
+        `Kamu adalah data architect DWH Indonesia. Buat deskripsi bisnis singkat (Bahasa Indonesia) dan saran metrik KPI SQL untuk tabel berikut.`,
+        `Tabel: ${model.name}`,
+        `Kolom:\n${colList}`,
+        `Jawab HANYA JSON valid tanpa markdown fence dengan bentuk:`,
+        `{"description":"...","columns":[{"name":"...","description":"..."}],"metrics":[{"name":"snake_case","expression":"SUM(...)","description":"..."}]}`,
+        `Jika tabel dimensi (dim_*), metrics boleh array kosong [].`,
+      ].join('\n\n');
+
+      try {
+        const raw = await llm.generateSQL(prompt, 'Return strict JSON only.', []);
+        const cleaned = stripMarkdownFences(raw).trim();
+        const parsed = JSON.parse(cleaned) as {
+          description?: string;
+          columns?: Array<{ name: string; description?: string }>;
+          metrics?: Array<{ name: string; expression: string; description?: string }>;
+        };
+
+        let touched = false;
+        if ((!model.description || model.description.trim().length === 0) && parsed.description?.trim()) {
+          await appDb.db
+            .update(mdlModels)
+            .set({ description: parsed.description.trim(), updatedAt: now })
+            .where(eq(mdlModels.name, model.name));
+          touched = true;
+        }
+
+        if (Array.isArray(parsed.columns)) {
+          const existingCols = new Map(model.columns.map((col) => [col.name.toLowerCase(), col]));
+          for (const pc of parsed.columns) {
+            const existing = existingCols.get(pc.name.toLowerCase());
+            if (existing && (!existing.description || existing.description.trim().length === 0) && pc.description?.trim()) {
+              await appDb.db
+                .update(mdlColumns)
+                .set({ description: pc.description.trim(), updatedAt: now })
+                .where(and(eq(mdlColumns.modelName, model.name), eq(mdlColumns.name, existing.name)));
+              touched = true;
+            }
+          }
+        }
+
+        if ((!model.metrics || model.metrics.length === 0) && Array.isArray(parsed.metrics)) {
+          for (const pm of parsed.metrics) {
+            const mName = pm.name?.trim();
+            const mExpr = pm.expression?.trim();
+            if (!mName || !mExpr) continue;
+            await appDb.db
+              .insert(mdlMetrics)
+              .values({
+                id: `${model.name}.${mName}`,
+                modelName: model.name,
+                name: mName,
+                expression: mExpr,
+                description: pm.description?.trim() ?? null,
+                updatedAt: now,
+              })
+              .onConflictDoNothing();
+            metricsAdded += 1;
+            touched = true;
+          }
+        }
+
+        if (touched) enrichedModels += 1;
+      } catch {
+        // Continue enriching remaining tables if one LLM response fails to parse
+      }
+    }
+
+    if (enrichedModels > 0 || metricsAdded > 0) {
+      invalidateMdlRegistryCache();
+    }
+
+    return c.json({ enrichedModels, metricsAdded });
   });
 }

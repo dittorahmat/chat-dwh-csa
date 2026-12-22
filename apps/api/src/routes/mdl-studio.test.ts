@@ -60,7 +60,21 @@ describe('routes/mdl-studio', () => {
     const syncRes = await app.request('/api/settings/dwh-connection/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
+      body: JSON.stringify({
+        tables: [
+          {
+            name: 'fact_sales',
+            columns: [
+              { name: 'id', type: 'integer' },
+              { name: 'omzet', type: 'numeric' },
+            ],
+          },
+          {
+            name: 'dim_branch',
+            columns: [{ name: 'id', type: 'integer' }],
+          },
+        ],
+      }),
     });
     expect(syncRes.status).toBe(200);
     const syncJson = (await syncRes.json()) as { summary: { modelsAdded: number } };

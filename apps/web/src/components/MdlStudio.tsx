@@ -187,6 +187,38 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
     }
   };
 
+  const handleAutoEnrichAi = async () => {
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`${apiBaseUrl}/api/mdl/auto-enrich`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error ?? 'Gagal menjalankan Auto-Enrich AI');
+      }
+      const data = (await res.json()) as {
+        enrichedModels: number;
+        metricsAdded: number;
+        message?: string;
+      };
+      setStatusMsg(
+        data.message ??
+          `Auto-Enrich AI selesai: ${data.enrichedModels} tabel diperkaya, +${data.metricsAdded} metrik baru.`
+      );
+      await fetchAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Auto-Enrich AI gagal');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSaveModelDesc = async () => {
     if (!selectedModel) return;
     setBusy(true);
@@ -374,6 +406,14 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
             className="rounded-md border border-slate-300 bg-slate-900 px-3 py-1.5 text-sm font-medium text-white shadow-xs transition hover:bg-slate-800 disabled:opacity-50"
           >
             Sync Schema
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleAutoEnrichAi}
+            className="rounded-md border border-violet-300 bg-violet-600 px-3 py-1.5 text-sm font-medium text-white shadow-xs transition hover:bg-violet-700 disabled:opacity-50"
+          >
+            Auto-Enrich AI
           </button>
         </form>
       </section>
