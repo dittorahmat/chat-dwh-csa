@@ -32,3 +32,6 @@ Istilah bisnis dan domain yang digunakan pada sistem Chatbot DWH untuk segmen Di
 - **Dashboard**: Kanvas visual interaktif yang menampilkan kumpulan **Widget** dari satu atau beberapa hasil analisis data.
 - **Widget**: Komponen visual individual di dalam **Dashboard**, berupa **KPI Card** (ringkasan angka utama), **Chart** (grafik), atau **Data Table** (tabel data).
 - **Slicer**: Kontrol filter global pada **Dashboard** (misalnya rentang tanggal, Cabang, atau Divisi) yang menyaring data seluruh **Widget** secara bersamaan.
+- **MDL Studio**: Antarmuka visual khusus **Admin** untuk mengelola koneksi sumber data DWH, memetakan tabel dan relasi dalam bentuk ERD, mengatur kolom yang boleh diakses chatbot, serta mendefinisikan deskripsi bisnis dan metrik yang belum terpetakan.
+- **Orphaned Column**: Kolom pada definisi semantik yang tidak lagi ditemukan di skema DWH aktual setelah sinkronisasi ulang (*schema drift*).
+- **Admin**: Peran pengguna yang berwenang mengatur koneksi DWH dan mengubah definisi semantik di **MDL Studio**, terpisah dari pengguna biasa yang hanya memakai Chatbot dan Dashboard.

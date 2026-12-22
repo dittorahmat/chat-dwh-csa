@@ -1,4 +1,4 @@
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { and, asc, desc, eq, exists, like, or } from "drizzle-orm";
 import { createLLMProvider, truncateTitle, type ChatMessage, type LLMProvider } from "./llm/provider";
@@ -19,6 +19,8 @@ import { getProactiveInsights } from "./services/proactive-insights";
 import { buildDrillDownSynthesisPrompt, executeAutoDrillDown } from "./drilldown/drilldown";
 import { executeDashboardWidgets } from "./dashboard/executor";
 import type { DashboardSpec, SlicerState, WidgetSpec } from "./dashboard/types";
+import { registerMdlStudioRoutes } from "./routes/mdl-studio";
+import { getCachedMdlRegistry } from "./semantic/mdl-store";
 
 export interface QueryResult {
   rows: Record<string, unknown>[];
@@ -99,6 +101,8 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
     Variables: AppVariables;
   }>();
   const semanticDictionary = options?.semanticDictionary ?? new SemanticDictionary();
+  const getActiveRegistry = async () =>
+    options?.appDb ? getCachedMdlRegistry(options.appDb) : semanticDictionary.getRegistry();
   const resolveLlm = () => llm ?? createLLMProvider(options?.env);
 
   const getAppUser = (c: { get: (key: "user") => { id: string } | undefined }) => {
@@ -118,6 +122,9 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
     })
   );
 
+  let requireAuthMiddleware: MiddlewareHandler = async (_c, next) => {
+    await next();
+  };
   if (options?.auth) {
     const auth = options.auth;
     app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
@@ -133,6 +140,7 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
       c.set("session", session.session);
       await next();
     };
+    requireAuthMiddleware = requireAuth;
 
     app.use("/api/chat", requireAuth);
     app.use("/api/sessions", requireAuth);
@@ -641,7 +649,7 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
           const executedWidgets = await executeDashboardWidgets(
             rawDashboard.widgets,
             db,
-            semanticDictionary.getRegistry(),
+            await getActiveRegistry(),
             rawDashboard.slicer
           );
           const dashboard: DashboardSpec = {
@@ -657,7 +665,7 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
 
       const rawSql = await activeLlm.generateSQL(message, systemPrompt, history);
 
-      const validation = validateSQL(rawSql, semanticDictionary.getRegistry());
+      const validation = validateSQL(rawSql, await getActiveRegistry());
       if (!validation.valid || !validation.sql) {
         const errMsg = validation.error ?? "Generated SQL is not allowed";
         const isSemanticExposureRejection =
@@ -763,7 +771,7 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
     const executedWidgets = await executeDashboardWidgets(
       widgets,
       db,
-      semanticDictionary.getRegistry(),
+      await getActiveRegistry(),
       body?.slicer
     );
 
@@ -771,6 +779,14 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
       widgets: executedWidgets,
       ...(body?.slicer ? { slicer: body.slicer } : {}),
     });
+  });
+
+  registerMdlStudioRoutes(app, {
+    requireAuth: requireAuthMiddleware,
+    getAppDb: () => options?.appDb,
+    dwhClient: db,
+    getEncryptionKey: () =>
+      options?.env?.SETTINGS_ENCRYPTION_KEY ?? process.env.SETTINGS_ENCRYPTION_KEY ?? "dev-local-key",
   });
 
   return app;

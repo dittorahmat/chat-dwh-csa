@@ -93,6 +93,62 @@ CREATE TABLE IF NOT EXISTS saved_dashboards (
 );
 
 CREATE INDEX IF NOT EXISTS idx_saved_dashboards_user_updated ON saved_dashboards(user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS dwh_connection_settings (
+  id TEXT PRIMARY KEY,
+  dialect TEXT NOT NULL DEFAULT 'postgres',
+  host TEXT,
+  port INTEGER,
+  database_name TEXT,
+  username TEXT,
+  encrypted_url TEXT NOT NULL,
+  masked_url TEXT NOT NULL,
+  updated_by TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mdl_models (
+  name TEXT PRIMARY KEY,
+  table_name TEXT NOT NULL,
+  description TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mdl_columns (
+  id TEXT PRIMARY KEY,
+  model_name TEXT NOT NULL REFERENCES mdl_models(name) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  data_type TEXT NOT NULL,
+  description TEXT,
+  exposed INTEGER NOT NULL DEFAULT 1,
+  primary_key INTEGER NOT NULL DEFAULT 0,
+  orphaned INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mdl_metrics (
+  id TEXT PRIMARY KEY,
+  model_name TEXT NOT NULL REFERENCES mdl_models(name) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  expression TEXT NOT NULL,
+  description TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mdl_relationships (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  from_model TEXT NOT NULL,
+  from_column TEXT NOT NULL,
+  to_model TEXT NOT NULL,
+  to_column TEXT NOT NULL,
+  cardinality TEXT NOT NULL,
+  description TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mdl_columns_model_name ON mdl_columns(model_name, name);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mdl_metrics_model_name ON mdl_metrics(model_name, name);
 `;
 
 export function createAppDb(

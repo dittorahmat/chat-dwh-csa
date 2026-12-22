@@ -96,3 +96,60 @@ export const savedDashboards = sqliteTable("saved_dashboards", {
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
 });
+
+export const dwhConnectionSettings = sqliteTable("dwh_connection_settings", {
+  id: text("id").primaryKey(),
+  dialect: text("dialect").notNull().default("postgres"),
+  host: text("host"),
+  port: integer("port"),
+  databaseName: text("database_name"),
+  username: text("username"),
+  encryptedUrl: text("encrypted_url").notNull(),
+  maskedUrl: text("masked_url").notNull(),
+  updatedBy: text("updated_by"),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+});
+
+export const mdlModels = sqliteTable("mdl_models", {
+  name: text("name").primaryKey(),
+  tableName: text("table_name").notNull(),
+  description: text("description"),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+});
+
+export const mdlColumns = sqliteTable("mdl_columns", {
+  id: text("id").primaryKey(),
+  modelName: text("model_name")
+    .notNull()
+    .references(() => mdlModels.name, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  dataType: text("data_type").notNull(),
+  description: text("description"),
+  exposed: integer("exposed", { mode: "boolean" }).notNull().default(true),
+  primaryKey: integer("primary_key", { mode: "boolean" }).notNull().default(false),
+  orphaned: integer("orphaned", { mode: "boolean" }).notNull().default(false),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+});
+
+export const mdlMetrics = sqliteTable("mdl_metrics", {
+  id: text("id").primaryKey(),
+  modelName: text("model_name")
+    .notNull()
+    .references(() => mdlModels.name, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  expression: text("expression").notNull(),
+  description: text("description"),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+});
+
+export const mdlRelationships = sqliteTable("mdl_relationships", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  fromModel: text("from_model").notNull(),
+  fromColumn: text("from_column").notNull(),
+  toModel: text("to_model").notNull(),
+  toColumn: text("to_column").notNull(),
+  cardinality: text("cardinality").notNull(),
+  description: text("description"),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+});

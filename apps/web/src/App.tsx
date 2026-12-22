@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { ChartWidget, type ChartConfig } from "./components/ChartWidget";
 import { DashboardCanvas } from "./components/DashboardCanvas";
+import { MdlStudio } from "./components/MdlStudio";
 import { DataTableWidget } from "./components/DataTableWidget";
 import { LoginForm } from "./components/LoginForm";
 import { MessageExportBar } from "./components/MessageExportBar";
@@ -177,6 +178,7 @@ export default function App() {
   const [userName, setUserName] = useState<string>("admin");
   const [health, setHealth] = useState<"checking" | "ok" | "err">("checking");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [showMdlStudio, setShowMdlStudio] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [input, setInput] = useState("");
@@ -928,13 +930,22 @@ export default function App() {
               <div className="text-[11px] text-slate-400">PT CSAP</div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
-          >
-            Logout
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setShowMdlStudio(true)}
+              className="rounded-md px-2.5 py-1 text-xs font-medium text-sky-300 transition hover:bg-slate-800 hover:text-sky-200"
+            >
+              MDL Studio
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            >
+              Logout
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1205,6 +1216,16 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {showMdlStudio && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-white text-slate-900">
+          <div className="mx-auto max-w-6xl">
+            <MdlStudio
+              onClose={() => setShowMdlStudio(false)}
+            />
+          </div>
+        </div>
+      )}
 
       {deletingSession && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">

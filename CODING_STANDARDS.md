@@ -10,6 +10,7 @@
 - Always enforce both model-level and column-level `exposed !== false` checks when summarizing MDL metadata.
 - Verify SQL anomaly/insight queries cover all spec conditions (including trend and margin comparisons).
 - Avoid repeated `if`/`switch` cascades on union/enum types (e.g., `DbDialect`); centralize per-variant defaults and handlers in a single lookup map.
+- Type Hono middleware with `MiddlewareHandler` (no `any`) and document any new environment secrets (e.g., `SETTINGS_ENCRYPTION_KEY`) in `.env.example`.
 
 ## Frontend (`apps/web`)
 - Keep frontend components DRY by extracting shared rendering helpers or parameterized loops for repeated UI elements (e.g., SVG axis labels in `DataChart.tsx`, `SidebarToggleIcon` in `App.tsx`, image export buttons in `MessageExportBar.tsx`).
@@ -18,4 +19,4 @@
 - When backend work runs asynchronously (e.g. LLM auto-title), ensure the frontend refetches or updates so the UI reflects the final state.
 - Render inline markdown (`**bold**`, `*italic*`, `` `code` ``) in assistant prose rather than raw asterisks.
 - Use `min-h-full` (not `h-full`) inside `overflow-y-auto` centered containers so mobile viewports do not clip top content.
-- Surface non-OK API errors in the UI instead of silently falling back to empty states.
+- Surface non-OK API errors in the UI (`if (!res.ok)`) instead of silently falling back to empty states, and wire new feature views into `apps/web/src/App.tsx` navigation.
