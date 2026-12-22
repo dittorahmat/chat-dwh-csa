@@ -171,13 +171,15 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
           columnsAdded: number;
           columnsOrphaned: number;
           columnsRestored: number;
+          relationshipsAdded?: number;
         };
         models: MdlModelItem[];
       };
       setModels(data.models);
       setStatusMsg(
-        `Sync selesai: +${data.summary.modelsAdded} tabel, +${data.summary.columnsAdded} kolom, ${data.summary.columnsOrphaned} orphaned, ${data.summary.columnsRestored} dipulihkan.`
+        `Sync selesai: +${data.summary.modelsAdded} tabel, +${data.summary.columnsAdded} kolom, +${data.summary.relationshipsAdded ?? 0} relasi, ${data.summary.columnsOrphaned} orphaned, ${data.summary.columnsRestored} dipulihkan.`
       );
+      await fetchAll();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Sync gagal');
     } finally {

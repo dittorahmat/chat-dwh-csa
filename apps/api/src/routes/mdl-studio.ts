@@ -205,11 +205,12 @@ export function registerMdlStudioRoutes(
       .catch(() => ({} as { tables?: IntrospectedTable[] }));
 
     let introspectedTables: IntrospectedTable[] = [];
+    let activeClient: DwhClient | null = null;
     if (Array.isArray(body.tables) && body.tables.length > 0) {
       introspectedTables = body.tables;
     } else {
-      const client = await resolveActiveDwhClient();
-      const result = await client.executeQuery(`
+      activeClient = await resolveActiveDwhClient();
+      const result = await activeClient.executeQuery(`
         SELECT table_name, column_name, data_type
         FROM information_schema.columns
         WHERE table_schema = 'public'
@@ -233,10 +234,9 @@ export function registerMdlStudioRoutes(
     await saveModelsWithStatusToAppDb(appDb, merged.models);
 
     let relationshipsAdded = 0;
-    if (!Array.isArray(body.tables) || body.tables.length === 0) {
+    if (activeClient) {
       try {
-        const client = await resolveActiveDwhClient();
-        const fkResult = await client.executeQuery(`
+        const fkResult = await activeClient.executeQuery(`
           SELECT
             tc.constraint_name,
             kcu.table_name AS from_table,
