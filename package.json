@@ -12,6 +12,7 @@
     "test": "bun test apps/api/src",
     "check": "bun x tsc -p apps/api/tsconfig.json --noEmit && bun test apps/api/src && bun run build:web",
     "check:worker": "wrangler deploy --dry-run",
+    "deploy": "bun run build:web && wrangler deploy",
     "db:init": "bun --env-file=../../.env --cwd apps/api -e \"import { readFileSync } from 'node:fs'; import { Pool } from 'pg'; const pool = new Pool({ connectionString: process.env.DATABASE_URL }); await pool.query(readFileSync('../../db/init/01-schema.sql', 'utf8')); await pool.query(readFileSync('../../db/init/02-seed.sql', 'utf8')); await pool.end();\"",
     "mdl:draft": "bun run apps/api/src/scripts/mdl-draft.ts"
   }
