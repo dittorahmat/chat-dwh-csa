@@ -32,7 +32,15 @@ function buildExposedColumnsByTable(models: MdlModel[]): Map<string, Set<string>
 }
 
 function loadFallbackMdl(): MdlRegistry {
-  return loadMdlFromDir(import.meta.dir);
+  try {
+    return loadMdlFromDir(import.meta.dir);
+  } catch {
+    return {
+      models: new Map(),
+      relationships: [],
+      exposedColumnsByTable: new Map(),
+    };
+  }
 }
 
 function groupRowsByModel<T extends { modelName: string }>(rows: T[]): Map<string, T[]> {
