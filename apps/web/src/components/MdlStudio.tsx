@@ -48,6 +48,11 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [enrichProgress, setEnrichProgress] = useState<{
+    current: number;
+    total: number;
+    label: string;
+  } | null>(null);
 
   const [models, setModels] = useState<MdlModelItem[]>([]);
   const [relationships, setRelationships] = useState<MdlRelationshipItem[]>([]);
@@ -188,33 +193,57 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
   };
 
   const handleAutoEnrichAi = async () => {
+    const targets = models.filter((m) => {
+      const missingDesc = !m.description || m.description.trim().length === 0;
+      const isFact = m.name.startsWith('fact_');
+      const missingMetrics = isFact && (!m.metrics || m.metrics.length === 0);
+      return missingDesc || missingMetrics;
+    });
+    if (targets.length === 0) {
+      setStatusMsg('Semua tabel sudah memiliki deskripsi dan metrik.');
+      return;
+    }
+
     setBusy(true);
     setStatusMsg(null);
     setErrorMsg(null);
+    let totalEnriched = 0;
+    let totalMetrics = 0;
+
     try {
-      const res = await fetch(`${apiBaseUrl}/api/mdl/auto-enrich`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errData.error ?? 'Gagal menjalankan Auto-Enrich AI');
+      for (let i = 0; i < targets.length; i++) {
+        const target = targets[i];
+        setEnrichProgress({
+          current: i + 1,
+          total: targets.length,
+          label: target.name,
+        });
+        const res = await fetch(`${apiBaseUrl}/api/mdl/auto-enrich`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ modelName: target.name }),
+        });
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => ({}))) as { error?: string };
+          setErrorMsg(errData.error ?? `Gagal memperkaya tabel ${target.name}`);
+          continue;
+        }
+        const data = (await res.json()) as {
+          enrichedModels: number;
+          metricsAdded: number;
+        };
+        totalEnriched += data.enrichedModels;
+        totalMetrics += data.metricsAdded;
+        await fetchAll();
       }
-      const data = (await res.json()) as {
-        enrichedModels: number;
-        metricsAdded: number;
-        message?: string;
-      };
       setStatusMsg(
-        data.message ??
-          `Auto-Enrich AI selesai: ${data.enrichedModels} tabel diperkaya, +${data.metricsAdded} metrik baru.`
+        `Auto-Enrich AI selesai: ${totalEnriched}/${targets.length} tabel diperkaya, +${totalMetrics} metrik baru.`
       );
-      await fetchAll();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Auto-Enrich AI gagal');
     } finally {
+      setEnrichProgress(null);
       setBusy(false);
     }
   };
@@ -366,6 +395,25 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
       {errorMsg && (
         <div role="alert" style={{ padding: '0.6rem 0.9rem', background: '#fef2f2', color: '#991b1b', borderRadius: 6 }}>
           {errorMsg}
+        </div>
+      )}
+      {enrichProgress && (
+        <div className="rounded-md border border-violet-200 bg-violet-50 p-3">
+          <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-violet-900">
+            <span>
+              Auto-Enrich AI ({enrichProgress.current}/{enrichProgress.total}):{' '}
+              <code>{enrichProgress.label}</code>
+            </span>
+            <span>{Math.round((enrichProgress.current / enrichProgress.total) * 100)}%</span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-violet-200">
+            <div
+              className="h-full rounded-full bg-violet-600 transition-all duration-300"
+              style={{
+                width: `${Math.round((enrichProgress.current / enrichProgress.total) * 100)}%`,
+              }}
+            />
+          </div>
         </div>
       )}
 
