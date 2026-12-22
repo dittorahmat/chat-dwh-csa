@@ -620,8 +620,17 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
                   return (
                     <g
                       key={m.name}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Pilih tabel ${m.name}`}
                       onClick={() => setSelectedModelName(m.name)}
-                      style={{ cursor: 'pointer' }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedModelName(m.name);
+                        }
+                      }}
+                      className="cursor-pointer focus:outline-none"
                     >
                       <rect
                         x={pos.x}
