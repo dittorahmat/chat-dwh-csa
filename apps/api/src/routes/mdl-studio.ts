@@ -10,6 +10,7 @@ import {
 } from '../db/schema';
 import { decryptSecret, encryptSecret, maskConnectionUrl } from '../settings/crypto';
 import { createPgDwhClient } from '../db';
+import { neon } from '@neondatabase/serverless';
 import {
   deleteMdlMetric,
   deleteMdlRelationship,
@@ -149,6 +150,24 @@ export function registerMdlStudioRoutes(
     });
   });
 
+  const createDynamicDwhClient = (url: string): DwhClient => {
+    if (url.includes('neon.tech')) {
+      const sql = neon(url);
+      return {
+        async ping() {
+          const rows = await sql`SELECT 1 AS ok`;
+          return Array.isArray(rows) && rows.length > 0;
+        },
+        async executeQuery(queryText: string) {
+          const rows = (await sql.query(queryText)) as Record<string, unknown>[];
+          const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+          return { rows, columns };
+        },
+      };
+    }
+    return createPgDwhClient(url);
+  };
+
   const resolveActiveDwhClient = async (): Promise<DwhClient> => {
     const appDb = deps.getAppDb();
     if (!appDb) return deps.dwhClient;
@@ -159,7 +178,7 @@ export function registerMdlStudioRoutes(
     const row = rows[0];
     if (!row?.encryptedUrl) return deps.dwhClient;
     const url = decryptSecret(row.encryptedUrl, deps.getEncryptionKey());
-    return createPgDwhClient(url);
+    return createDynamicDwhClient(url);
   };
 
   app.post('/api/settings/dwh-connection/test', deps.requireAuth, requireAdmin, async (c) => {
