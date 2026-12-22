@@ -8,7 +8,8 @@ import {
   mdlModels,
   mdlRelationships,
 } from '../db/schema';
-import { encryptSecret, maskConnectionUrl } from '../settings/crypto';
+import { decryptSecret, encryptSecret, maskConnectionUrl } from '../settings/crypto';
+import { createPgDwhClient } from '../db';
 import {
   deleteMdlMetric,
   deleteMdlRelationship,
@@ -148,9 +149,23 @@ export function registerMdlStudioRoutes(
     });
   });
 
+  const resolveActiveDwhClient = async (): Promise<DwhClient> => {
+    const appDb = deps.getAppDb();
+    if (!appDb) return deps.dwhClient;
+    const rows = await appDb.db
+      .select()
+      .from(dwhConnectionSettings)
+      .where(eq(dwhConnectionSettings.id, DEFAULT_CONNECTION_ID));
+    const row = rows[0];
+    if (!row?.encryptedUrl) return deps.dwhClient;
+    const url = decryptSecret(row.encryptedUrl, deps.getEncryptionKey());
+    return createPgDwhClient(url);
+  };
+
   app.post('/api/settings/dwh-connection/test', deps.requireAuth, requireAdmin, async (c) => {
     try {
-      const ok = await deps.dwhClient.ping();
+      const client = await resolveActiveDwhClient();
+      const ok = await client.ping();
       return c.json({ ok, message: ok ? 'Connection succeeded' : 'Connection failed' });
     } catch (err) {
       return c.json(
@@ -174,7 +189,8 @@ export function registerMdlStudioRoutes(
     if (Array.isArray(body.tables) && body.tables.length > 0) {
       introspectedTables = body.tables;
     } else {
-      const result = await deps.dwhClient.executeQuery(`
+      const client = await resolveActiveDwhClient();
+      const result = await client.executeQuery(`
         SELECT table_name, column_name, data_type
         FROM information_schema.columns
         WHERE table_schema = 'public'
