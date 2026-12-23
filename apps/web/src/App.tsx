@@ -1,7 +1,9 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { ChartWidget, type ChartConfig } from "./components/ChartWidget";
 import { DashboardCanvas } from "./components/DashboardCanvas";
-import { MdlStudio } from "./components/MdlStudio";
+const MdlStudio = lazy(() =>
+  import("./components/MdlStudio").then((mod) => ({ default: mod.MdlStudio }))
+);
 import { DataTableWidget } from "./components/DataTableWidget";
 import { LoginForm } from "./components/LoginForm";
 import { MessageExportBar } from "./components/MessageExportBar";
@@ -1220,9 +1222,17 @@ export default function App() {
       {showMdlStudio && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-white text-slate-900">
           <div className="mx-auto max-w-6xl">
-            <MdlStudio
-              onClose={() => setShowMdlStudio(false)}
-            />
+            <Suspense
+              fallback={
+                <div className="flex min-h-[320px] items-center justify-center text-sm text-slate-500">
+                  Memuat MDL Studio...
+                </div>
+              }
+            >
+              <MdlStudio
+                onClose={() => setShowMdlStudio(false)}
+              />
+            </Suspense>
           </div>
         </div>
       )}

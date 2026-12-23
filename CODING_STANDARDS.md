@@ -20,3 +20,4 @@
 - Render inline markdown (`**bold**`, `*italic*`, `` `code` ``) in assistant prose rather than raw asterisks.
 - Use `min-h-full` (not `h-full`) inside `overflow-y-auto` centered containers so mobile viewports do not clip top content.
 - Surface non-OK API errors in the UI (`if (!res.ok)`) instead of silently falling back to empty states, and wire new feature views into `apps/web/src/App.tsx` navigation.
+- In diagram/graph UI components (e.g., `MdlErdCanvas.tsx`), share edge-direction/endpoint mapping via a single helper across layout and edge builders, and persist only the dragged node's position on `onNodeDragStop`.

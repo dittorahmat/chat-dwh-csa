@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { MdlErdCanvas } from './MdlErdCanvas';
 
 export interface MdlColumnItem {
   name: string;
@@ -373,32 +374,6 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
     await fetchAll();
   };
 
-  // Layout ERD nodes: dimensions on top row, facts on bottom row for instant readability
-  const erdLayout = useMemo(() => {
-    const dims = models.filter((m) => m.name.startsWith('dim_'));
-    const facts = models.filter((m) => !m.name.startsWith('dim_'));
-    const nodeW = 168;
-    const nodeH = 58;
-    const gapX = 28;
-    const maxPerRow = Math.max(dims.length, facts.length, 4);
-    const canvasW = Math.max(820, maxPerRow * (nodeW + gapX) + 40);
-    const canvasH = facts.length > 0 && dims.length > 0 ? 290 : 170;
-
-    const coords = new Map<string, { x: number; y: number }>();
-    dims.forEach((m, i) => {
-      const totalW = dims.length * (nodeW + gapX) - gapX;
-      const startX = (canvasW - totalW) / 2;
-      coords.set(m.name, { x: startX + i * (nodeW + gapX), y: 28 });
-    });
-    facts.forEach((m, i) => {
-      const totalW = facts.length * (nodeW + gapX) - gapX;
-      const startX = (canvasW - totalW) / 2;
-      coords.set(m.name, { x: startX + i * (nodeW + gapX), y: dims.length > 0 ? 196 : 56 });
-    });
-
-    return { nodeW, nodeH, canvasW, canvasH, coords };
-  }, [models]);
-
   return (
     <div className="min-h-screen bg-slate-50/70 text-slate-900">
       {/* Header */}
@@ -578,131 +553,13 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
             </div>
           </div>
 
-          <div
-            className="overflow-x-auto bg-slate-50/80 p-3"
-            style={{
-              backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)',
-              backgroundSize: '18px 18px',
-            }}
-          >
-            {models.length === 0 ? (
-              <div className="py-12 text-center text-sm text-slate-500">
-                Belum ada tabel. Klik <strong>Sync Schema</strong> untuk membaca struktur DWH.
-              </div>
-            ) : (
-              <svg
-                viewBox={`0 0 ${erdLayout.canvasW} ${erdLayout.canvasH}`}
-                className="mx-auto block h-auto min-w-[760px] w-full"
-                aria-label="Diagram relasi ERD interaktif"
-              >
-                {/* Curved Relationship Lines (behind nodes) */}
-                {relationships.map((r) => {
-                  const p1 = erdLayout.coords.get(r.from.model);
-                  const p2 = erdLayout.coords.get(r.to.model);
-                  if (!p1 || !p2) return null;
-                  const x1 = p1.x + erdLayout.nodeW / 2;
-                  const y1 = p1.y + (p1.y > p2.y ? 0 : erdLayout.nodeH);
-                  const x2 = p2.x + erdLayout.nodeW / 2;
-                  const y2 = p2.y + (p2.y > p1.y ? 0 : erdLayout.nodeH);
-                  const midY = (y1 + y2) / 2;
-                  const isHighlighted =
-                    r.from.model === selectedModelName || r.to.model === selectedModelName;
-                  return (
-                    <path
-                      key={r.name}
-                      d={`M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`}
-                      fill="none"
-                      stroke={isHighlighted ? '#0284c7' : '#94a3b8'}
-                      strokeWidth={isHighlighted ? 2.2 : 1.2}
-                      strokeOpacity={isHighlighted ? 0.95 : 0.45}
-                    />
-                  );
-                })}
-
-                {/* Table Nodes */}
-                {models.map((m) => {
-                  const pos = erdLayout.coords.get(m.name);
-                  if (!pos) return null;
-                  const isFact = !m.name.startsWith('dim_');
-                  const isSelected = m.name === selectedModelName;
-                  const orphanedCount = m.columns.filter((c) => c.orphaned).length;
-                  const metricCount = m.metrics?.length ?? 0;
-
-                  const stroke = isSelected
-                    ? '#0284c7'
-                    : isFact
-                      ? '#7dd3fc'
-                      : '#6ee7b7';
-                  const headerBg = isFact ? '#e0f2fe' : '#d1fae5';
-                  const headerText = isFact ? '#0c4a6e' : '#064e3b';
-
-                  return (
-                    <g
-                      key={m.name}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`Pilih tabel ${m.name}`}
-                      onClick={() => setSelectedModelName(m.name)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedModelName(m.name);
-                        }
-                      }}
-                      className="cursor-pointer focus:outline-none"
-                    >
-                      <rect
-                        x={pos.x}
-                        y={pos.y}
-                        width={erdLayout.nodeW}
-                        height={erdLayout.nodeH}
-                        rx={8}
-                        fill="#ffffff"
-                        stroke={stroke}
-                        strokeWidth={isSelected ? 2.5 : 1.2}
-                      />
-                      <rect
-                        x={pos.x + 1}
-                        y={pos.y + 1}
-                        width={erdLayout.nodeW - 2}
-                        height={24}
-                        rx={7}
-                        fill={headerBg}
-                      />
-                      <text
-                        x={pos.x + 10}
-                        y={pos.y + 16.5}
-                        fontSize="11"
-                        fontWeight="600"
-                        fill={headerText}
-                      >
-                        {m.name}
-                      </text>
-                      <text
-                        x={pos.x + 10}
-                        y={pos.y + 42}
-                        fontSize="10"
-                        fill="#475569"
-                      >
-                        {m.columns.length} kolom · {metricCount} metrik
-                      </text>
-                      {orphanedCount > 0 && (
-                        <text
-                          x={pos.x + erdLayout.nodeW - 10}
-                          y={pos.y + 42}
-                          textAnchor="end"
-                          fontSize="9.5"
-                          fontWeight="600"
-                          fill="#b45309"
-                        >
-                          ⚠ {orphanedCount}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-              </svg>
-            )}
+          <div className="bg-slate-50/80">
+            <MdlErdCanvas
+              models={models}
+              relationships={relationships}
+              selectedModelName={selectedModelName}
+              onSelectModel={setSelectedModelName}
+            />
           </div>
         </section>
 

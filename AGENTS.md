@@ -17,6 +17,7 @@
 - Keep `.env.example` default `DATABASE_URL` in sync with `docker-compose.yml` credentials.
 - In Windows sandboxed runs, `git checkout -b` may fail on `.git/refs/heads/` lock permissions; work on the current branch if branch creation is blocked.
 - Always read and follow `.agents/skills/design-taste-frontend/SKILL.md` for visual craft when editing `apps/web` (see [CODING_STANDARDS.md](CODING_STANDARDS.md) for app-UI scope and review rules).
+- During frontend iteration, run `bun x tsc --noEmit -p apps/web/tsconfig.json` for fast typechecking before running the full `bun run build:web` once at the end.
 - **Cloudflare Workers:** Run `bun run deploy` (`build:web && wrangler deploy`) when deploying frontend+API changes, run `bun run check:worker` (`wrangler deploy --dry-run`) when touching `apps/api/src/worker.ts` or shared code, apply remote D1 migrations (`wrangler d1 execute ... --remote`) before deploying new tables, guard/avoid `node:fs` in Workers runtime paths, and use HTTP/serverless drivers (e.g., `@neondatabase/serverless`) instead of raw `pg.Pool` when connecting to external Postgres from Workers. Run `bun run db:init` locally to initialize/seed `DATABASE_URL` from `db/init/`.
 - **Windows PowerShell:** `rg` is not installed; use `Get-ChildItem -Path ... -Recurse -Include ... | Select-String` for recursive code searches, and use `-Depth` (not `-maxdepth`).
 
