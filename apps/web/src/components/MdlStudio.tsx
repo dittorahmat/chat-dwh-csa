@@ -45,6 +45,7 @@ interface MdlStudioProps {
 export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
   const [connInfo, setConnInfo] = useState<ConnectionInfo | null>(null);
   const [connUrlInput, setConnUrlInput] = useState('');
+  const [dialectInput, setDialectInput] = useState<'auto' | 'postgres' | 'mysql' | 'sqlite'>('auto');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,7 +131,7 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
         method: 'PUT',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: connUrlInput.trim(), dialect: 'postgres' }),
+        body: JSON.stringify({ url: connUrlInput.trim(), dialect: dialectInput }),
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Gagal menyimpan koneksi');
       const data = (await res.json()) as ConnectionInfo;
@@ -489,12 +490,30 @@ export function MdlStudio({ apiBaseUrl = '', onClose }: MdlStudioProps) {
               Koneksi DWH Aktif
             </h2>
             {connInfo?.configured && (
-              <code className="max-w-full truncate rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
-                {connInfo.maskedUrl}
-              </code>
+              <div className="flex items-center gap-2">
+                {connInfo.dialect && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 ring-1 ring-slate-200">
+                    {connInfo.dialect}
+                  </span>
+                )}
+                <code className="max-w-full truncate rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                  {connInfo.maskedUrl}
+                </code>
+              </div>
             )}
           </div>
           <form onSubmit={handleSaveConnection} className="flex flex-wrap items-center gap-2">
+            <select
+              value={dialectInput}
+              onChange={(e) => setDialectInput(e.target.value as 'auto' | 'postgres' | 'mysql' | 'sqlite')}
+              aria-label="Dialek database"
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-slate-400 focus:bg-white focus:outline-none"
+            >
+              <option value="auto">Auto-detect</option>
+              <option value="postgres">PostgreSQL</option>
+              <option value="mysql">MySQL / MariaDB</option>
+              <option value="sqlite">SQLite</option>
+            </select>
             <input
               type="password"
               value={connUrlInput}

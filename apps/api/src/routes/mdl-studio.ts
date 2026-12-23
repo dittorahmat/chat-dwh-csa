@@ -9,6 +9,10 @@ import {
   mdlRelationships,
 } from '../db/schema';
 import { decryptSecret, encryptSecret, maskConnectionUrl } from '../settings/crypto';
+import {
+  detectSupportedDialect,
+  getDialectAdapter,
+} from '../settings/dialect-adapters';
 import { createPgDwhClient } from '../db';
 import { neon } from '@neondatabase/serverless';
 import {
@@ -95,6 +99,15 @@ export function registerMdlStudioRoutes(
     const encryptionKey = deps.getEncryptionKey();
     const encryptedUrl = encryptSecret(rawUrl, encryptionKey);
     const maskedUrl = maskConnectionUrl(rawUrl);
+    let dialect: string;
+    try {
+      dialect = detectSupportedDialect(rawUrl, body.dialect?.trim());
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Unsupported dialect' },
+        400
+      );
+    }
 
     let host: string | null = null;
     let port: number | null = null;
@@ -116,7 +129,7 @@ export function registerMdlStudioRoutes(
       .insert(dwhConnectionSettings)
       .values({
         id: DEFAULT_CONNECTION_ID,
-        dialect: body.dialect?.trim() || 'postgres',
+        dialect,
         host,
         port,
         databaseName,
@@ -129,7 +142,7 @@ export function registerMdlStudioRoutes(
       .onConflictDoUpdate({
         target: dwhConnectionSettings.id,
         set: {
-          dialect: body.dialect?.trim() || 'postgres',
+          dialect,
           host,
           port,
           databaseName,
@@ -143,7 +156,7 @@ export function registerMdlStudioRoutes(
 
     return c.json({
       configured: true,
-      dialect: body.dialect?.trim() || 'postgres',
+      dialect,
       host,
       port,
       databaseName,
@@ -207,18 +220,19 @@ export function registerMdlStudioRoutes(
       .json<{ tables?: IntrospectedTable[] }>()
       .catch(() => ({} as { tables?: IntrospectedTable[] }));
 
+    const settingsRows = await appDb.db
+      .select()
+      .from(dwhConnectionSettings)
+      .where(eq(dwhConnectionSettings.id, DEFAULT_CONNECTION_ID));
+    const adapter = getDialectAdapter(settingsRows[0]?.dialect);
+
     let introspectedTables: IntrospectedTable[] = [];
     let activeClient: DwhClient | null = null;
     if (Array.isArray(body.tables) && body.tables.length > 0) {
       introspectedTables = body.tables;
     } else {
       activeClient = await resolveActiveDwhClient();
-      const result = await activeClient.executeQuery(`
-        SELECT table_name, column_name, data_type
-        FROM information_schema.columns
-        WHERE table_schema = 'public'
-        ORDER BY table_name, ordinal_position
-      `);
+      const result = await activeClient.executeQuery(adapter.columnsQuery);
       const byTable = new Map<string, IntrospectedTable>();
       for (const row of result.rows) {
         const tableName = String(row.table_name ?? '');
@@ -237,25 +251,9 @@ export function registerMdlStudioRoutes(
     await saveModelsWithStatusToAppDb(appDb, merged.models);
 
     let relationshipsAdded = 0;
-    if (activeClient) {
+    if (activeClient && adapter.foreignKeysQuery) {
       try {
-        const fkResult = await activeClient.executeQuery(`
-          SELECT
-            tc.constraint_name,
-            kcu.table_name AS from_table,
-            kcu.column_name AS from_column,
-            ccu.table_name AS to_table,
-            ccu.column_name AS to_column
-          FROM information_schema.table_constraints AS tc
-          JOIN information_schema.key_column_usage AS kcu
-            ON tc.constraint_name = kcu.constraint_name
-            AND tc.table_schema = kcu.table_schema
-          JOIN information_schema.constraint_column_usage AS ccu
-            ON ccu.constraint_name = tc.constraint_name
-            AND ccu.table_schema = tc.table_schema
-          WHERE tc.constraint_type = 'FOREIGN KEY'
-            AND tc.table_schema = 'public'
-        `);
+        const fkResult = await activeClient.executeQuery(adapter.foreignKeysQuery);
         const now = new Date();
         for (const row of fkResult.rows) {
           const fromModel = String(row.from_table ?? '');
