@@ -13,7 +13,7 @@ import {
 import { validateSQL } from "./sql/validator";
 import type { AuthInstance } from "./auth/auth";
 import type { AppDb } from "./db/app-db";
-import { chatMessages, chatSessions, savedDashboards } from "./db/schema";
+import { chatMessages, chatSessions, dwhConnectionSettings, savedDashboards } from "./db/schema";
 import { detectChart } from "./chart/detector";
 import { getProactiveInsights } from "./services/proactive-insights";
 import { buildDrillDownSynthesisPrompt, executeAutoDrillDown } from "./drilldown/drilldown";
@@ -21,6 +21,7 @@ import { executeDashboardWidgets } from "./dashboard/executor";
 import type { DashboardSpec, SlicerState, WidgetSpec } from "./dashboard/types";
 import { registerMdlStudioRoutes } from "./routes/mdl-studio";
 import { getCachedMdlRegistry } from "./semantic/mdl-store";
+import { getDialectAdapter } from "./settings/dialect-adapters";
 
 export interface QueryResult {
   rows: Record<string, unknown>[];
@@ -636,7 +637,17 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
         return respondAndPersist(semanticDictionary.buildDataAvailabilitySummary());
       }
 
-      const systemPrompt = semanticDictionary.buildSystemPrompt();
+      let dialectHint = getDialectAdapter("postgres").sqlPromptHint;
+      if (options?.appDb) {
+        const connRows = await options.appDb.db
+          .select({ dialect: dwhConnectionSettings.dialect })
+          .from(dwhConnectionSettings)
+          .where(eq(dwhConnectionSettings.id, "active"));
+        if (connRows[0]?.dialect) {
+          dialectHint = getDialectAdapter(connRows[0].dialect).sqlPromptHint;
+        }
+      }
+      const systemPrompt = `${semanticDictionary.buildSystemPrompt()}\n\n${dialectHint}`;
 
       if (isDashboardMode && activeLlm.generateDashboard) {
         try {
