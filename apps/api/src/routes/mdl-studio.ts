@@ -1,39 +1,27 @@
 import type { Hono, MiddlewareHandler } from 'hono';
-import { eq, and } from 'drizzle-orm';
 import type { AppDb } from '../db/app-db';
 import {
-  dwhConnectionSettings,
-  mdlColumns,
-  mdlMetrics,
-  mdlModels,
-  mdlRelationships,
-} from '../db/schema';
-import { decryptSecret, encryptSecret, maskConnectionUrl } from '../settings/crypto';
+  getDwhConnectionInfo,
+  introspectDwhSchema,
+  saveDwhConnection,
+  testDwhConnection,
+} from '../settings/dwh-connection';
 import {
-  detectSupportedDialect,
-  getDialectAdapter,
-} from '../settings/dialect-adapters';
-import { createPgDwhClient } from '../db';
-import { neon } from '@neondatabase/serverless';
-import {
+  applyModelEnrichment,
+  createMdlMetric,
+  deleteMdlColumn,
   deleteMdlMetric,
   deleteMdlRelationship,
-  invalidateMdlRegistryCache,
   listMdlModelsWithStatus,
-  saveModelsWithStatusToAppDb,
+  syncMdlSchema,
+  updateMdlColumn,
+  updateMdlModelDescription,
+  upsertMdlRelationship,
 } from '../semantic/mdl-store';
-import { mergeIntrospectedSchema, type IntrospectedTable } from '../semantic/mdl-merge';
+import type { IntrospectedTable } from '../semantic/mdl-merge';
 import type { MdlCardinality } from '../semantic/mdl';
 import type { DwhClient } from '../app';
-import type { LLMProvider } from '../llm/provider';
-import { stripMarkdownFences } from '../llm/provider';
-
-const VALID_CARDINALITIES = new Set<string>([
-  'ONE_TO_ONE',
-  'ONE_TO_MANY',
-  'MANY_TO_ONE',
-  'MANY_TO_MANY',
-]);
+import { enrichModelWithLlm, type LLMProvider } from '../llm/provider';
 
 export interface MdlStudioRouteDeps {
   requireAuth: MiddlewareHandler;
@@ -42,8 +30,6 @@ export interface MdlStudioRouteDeps {
   resolveLlm?: () => LLMProvider;
   getEncryptionKey: () => string;
 }
-
-const DEFAULT_CONNECTION_ID = 'active';
 
 export function registerMdlStudioRoutes(
   app: Hono<{ Variables: { user: { id: string; role?: string } | undefined; session: unknown } }>,
@@ -61,28 +47,8 @@ export function registerMdlStudioRoutes(
   };
 
   app.get('/api/settings/dwh-connection', deps.requireAuth, requireAdmin, async (c) => {
-    const appDb = deps.getAppDb();
-    if (!appDb) {
-      return c.json({ configured: false, maskedUrl: null });
-    }
-    const rows = await appDb.db
-      .select()
-      .from(dwhConnectionSettings)
-      .where(eq(dwhConnectionSettings.id, DEFAULT_CONNECTION_ID));
-    const row = rows[0];
-    if (!row) {
-      return c.json({ configured: false, maskedUrl: null });
-    }
-    return c.json({
-      configured: true,
-      dialect: row.dialect,
-      host: row.host,
-      port: row.port,
-      databaseName: row.databaseName,
-      username: row.username,
-      maskedUrl: row.maskedUrl,
-      updatedAt: row.updatedAt,
-    });
+    const info = await getDwhConnectionInfo(deps.getAppDb());
+    return c.json(info);
   });
 
   app.put('/api/settings/dwh-connection', deps.requireAuth, requireAdmin, async (c) => {
@@ -90,117 +56,38 @@ export function registerMdlStudioRoutes(
     if (!appDb) {
       return c.json({ error: 'App DB not configured' }, 500);
     }
-    const body = await c.req.json<{ url?: string; dialect?: string }>().catch(() => ({} as { url?: string; dialect?: string }));
+    const body = await c.req
+      .json<{ url?: string; dialect?: string }>()
+      .catch(() => ({} as { url?: string; dialect?: string }));
     const rawUrl = body.url?.trim();
     if (!rawUrl) {
       return c.json({ error: 'Connection URL is required' }, 400);
     }
 
-    const encryptionKey = deps.getEncryptionKey();
-    const encryptedUrl = encryptSecret(rawUrl, encryptionKey);
-    const maskedUrl = maskConnectionUrl(rawUrl);
-    let dialect: string;
+    const user = c.get('user') as { id: string } | undefined;
     try {
-      dialect = detectSupportedDialect(rawUrl, body.dialect?.trim());
+      const info = await saveDwhConnection(appDb, {
+        url: rawUrl,
+        dialect: body.dialect,
+        encryptionKey: deps.getEncryptionKey(),
+        updatedBy: user?.id ?? null,
+      });
+      return c.json(info);
     } catch (err) {
       return c.json(
         { error: err instanceof Error ? err.message : 'Unsupported dialect' },
         400
       );
     }
-
-    let host: string | null = null;
-    let port: number | null = null;
-    let databaseName: string | null = null;
-    let username: string | null = null;
-    try {
-      const parsed = new URL(rawUrl);
-      host = parsed.hostname || null;
-      port = parsed.port ? Number(parsed.port) : null;
-      databaseName = parsed.pathname.replace(/^\//, '') || null;
-      username = parsed.username || null;
-    } catch {
-      // Keep nullable parsed metadata if URL format is non-standard
-    }
-
-    const user = c.get('user') as { id: string } | undefined;
-    const now = new Date();
-    await appDb.db
-      .insert(dwhConnectionSettings)
-      .values({
-        id: DEFAULT_CONNECTION_ID,
-        dialect,
-        host,
-        port,
-        databaseName,
-        username,
-        encryptedUrl,
-        maskedUrl,
-        updatedBy: user?.id ?? null,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: dwhConnectionSettings.id,
-        set: {
-          dialect,
-          host,
-          port,
-          databaseName,
-          username,
-          encryptedUrl,
-          maskedUrl,
-          updatedBy: user?.id ?? null,
-          updatedAt: now,
-        },
-      });
-
-    return c.json({
-      configured: true,
-      dialect,
-      host,
-      port,
-      databaseName,
-      username,
-      maskedUrl,
-      updatedAt: now,
-    });
   });
-
-  const createDynamicDwhClient = (url: string): DwhClient => {
-    if (url.includes('neon.tech')) {
-      const sql = neon(url);
-      return {
-        async ping() {
-          const rows = await sql`SELECT 1 AS ok`;
-          return Array.isArray(rows) && rows.length > 0;
-        },
-        async executeQuery(queryText: string) {
-          const rows = (await sql.query(queryText)) as Record<string, unknown>[];
-          const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
-          return { rows, columns };
-        },
-      };
-    }
-    return createPgDwhClient(url);
-  };
-
-  const resolveActiveDwhClient = async (): Promise<DwhClient> => {
-    const appDb = deps.getAppDb();
-    if (!appDb) return deps.dwhClient;
-    const rows = await appDb.db
-      .select()
-      .from(dwhConnectionSettings)
-      .where(eq(dwhConnectionSettings.id, DEFAULT_CONNECTION_ID));
-    const row = rows[0];
-    if (!row?.encryptedUrl) return deps.dwhClient;
-    const url = decryptSecret(row.encryptedUrl, deps.getEncryptionKey());
-    return createDynamicDwhClient(url);
-  };
 
   app.post('/api/settings/dwh-connection/test', deps.requireAuth, requireAdmin, async (c) => {
     try {
-      const client = await resolveActiveDwhClient();
-      const ok = await client.ping();
+      const ok = await testDwhConnection(
+        deps.getAppDb(),
+        deps.dwhClient,
+        deps.getEncryptionKey()
+      );
       return c.json({ ok, message: ok ? 'Connection succeeded' : 'Connection failed' });
     } catch (err) {
       return c.json(
@@ -220,76 +107,18 @@ export function registerMdlStudioRoutes(
       .json<{ tables?: IntrospectedTable[] }>()
       .catch(() => ({} as { tables?: IntrospectedTable[] }));
 
-    const settingsRows = await appDb.db
-      .select()
-      .from(dwhConnectionSettings)
-      .where(eq(dwhConnectionSettings.id, DEFAULT_CONNECTION_ID));
-    const adapter = getDialectAdapter(settingsRows[0]?.dialect);
-
-    let introspectedTables: IntrospectedTable[] = [];
-    let activeClient: DwhClient | null = null;
     if (Array.isArray(body.tables) && body.tables.length > 0) {
-      introspectedTables = body.tables;
-    } else {
-      activeClient = await resolveActiveDwhClient();
-      const result = await activeClient.executeQuery(adapter.columnsQuery);
-      const byTable = new Map<string, IntrospectedTable>();
-      for (const row of result.rows) {
-        const tableName = String(row.table_name ?? '');
-        const colName = String(row.column_name ?? '');
-        const dataType = String(row.data_type ?? 'text');
-        if (!tableName || !colName) continue;
-        const entry = byTable.get(tableName) ?? { name: tableName, columns: [] };
-        entry.columns.push({ name: colName, type: dataType });
-        byTable.set(tableName, entry);
-      }
-      introspectedTables = Array.from(byTable.values());
+      const result = await syncMdlSchema(appDb, body.tables, []);
+      return c.json(result);
     }
 
-    const current = await listMdlModelsWithStatus(appDb);
-    const merged = mergeIntrospectedSchema(current.models, introspectedTables);
-    await saveModelsWithStatusToAppDb(appDb, merged.models);
-
-    let relationshipsAdded = 0;
-    if (activeClient && adapter.foreignKeysQuery) {
-      try {
-        const fkResult = await activeClient.executeQuery(adapter.foreignKeysQuery);
-        const now = new Date();
-        for (const row of fkResult.rows) {
-          const fromModel = String(row.from_table ?? '');
-          const fromColumn = String(row.from_column ?? '');
-          const toModel = String(row.to_table ?? '');
-          const toColumn = String(row.to_column ?? '');
-          if (!fromModel || !fromColumn || !toModel || !toColumn) continue;
-          const relName = `${fromModel}_${fromColumn}_to_${toModel}`;
-          await appDb.db
-            .insert(mdlRelationships)
-            .values({
-              id: relName,
-              name: relName,
-              fromModel,
-              fromColumn,
-              toModel,
-              toColumn,
-              cardinality: 'MANY_TO_ONE',
-              description: `Auto-detected foreign key (${fromModel}.${fromColumn} → ${toModel}.${toColumn})`,
-              updatedAt: now,
-            })
-            .onConflictDoNothing();
-          relationshipsAdded += 1;
-        }
-        if (relationshipsAdded > 0) {
-          invalidateMdlRegistryCache();
-        }
-      } catch {
-        // Ignore FK introspection errors if DB user lacks constraint metadata privileges
-      }
-    }
-
-    return c.json({
-      summary: { ...merged.summary, relationshipsAdded },
-      models: merged.models,
-    });
+    const introspected = await introspectDwhSchema(
+      appDb,
+      deps.dwhClient,
+      deps.getEncryptionKey()
+    );
+    const result = await syncMdlSchema(appDb, introspected.tables, introspected.foreignKeys);
+    return c.json(result);
   });
 
   app.get('/api/mdl', deps.requireAuth, requireAdmin, async (c) => {
@@ -305,13 +134,11 @@ export function registerMdlStudioRoutes(
     const appDb = deps.getAppDb();
     if (!appDb) return c.json({ error: 'App DB not configured' }, 500);
     const modelName = c.req.param('name');
-    const body = await c.req.json<{ description?: string }>().catch(() => ({} as { description?: string }));
+    const body = await c.req
+      .json<{ description?: string }>()
+      .catch(() => ({} as { description?: string }));
 
-    await appDb.db
-      .update(mdlModels)
-      .set({ description: body.description ?? null, updatedAt: new Date() })
-      .where(eq(mdlModels.name, modelName));
-    invalidateMdlRegistryCache();
+    await updateMdlModelDescription(appDb, modelName, body.description);
     return c.json({ ok: true, name: modelName });
   });
 
@@ -324,29 +151,14 @@ export function registerMdlStudioRoutes(
       .json<{ description?: string; exposed?: boolean }>()
       .catch(() => ({} as { description?: string; exposed?: boolean }));
 
-    const updateSet: { description?: string | null; exposed?: boolean; updatedAt: Date } = {
-      updatedAt: new Date(),
-    };
-    if (body.description !== undefined) updateSet.description = body.description;
-    if (body.exposed !== undefined) updateSet.exposed = Boolean(body.exposed);
-
-    await appDb.db
-      .update(mdlColumns)
-      .set(updateSet)
-      .where(and(eq(mdlColumns.modelName, modelName), eq(mdlColumns.name, colName)));
-    invalidateMdlRegistryCache();
+    await updateMdlColumn(appDb, modelName, colName, body);
     return c.json({ ok: true, modelName, colName });
   });
 
   app.delete('/api/mdl/models/:name/columns/:colName', deps.requireAuth, requireAdmin, async (c) => {
     const appDb = deps.getAppDb();
     if (!appDb) return c.json({ error: 'App DB not configured' }, 500);
-    const modelName = c.req.param('name');
-    const colName = c.req.param('colName');
-    await appDb.db
-      .delete(mdlColumns)
-      .where(and(eq(mdlColumns.modelName, modelName), eq(mdlColumns.name, colName)));
-    invalidateMdlRegistryCache();
+    await deleteMdlColumn(appDb, c.req.param('name'), c.req.param('colName'));
     return c.json({ ok: true });
   });
 
@@ -364,22 +176,15 @@ export function registerMdlStudioRoutes(
       return c.json({ error: 'Metric name and expression are required' }, 400);
     }
 
-    const id = `${modelName}.${metricName}`;
-    const existing = await appDb.db.select().from(mdlMetrics).where(eq(mdlMetrics.id, id));
-    if (existing.length > 0) {
-      return c.json({ error: `Metric "${metricName}" already exists on "${modelName}"` }, 409);
-    }
-
-    await appDb.db.insert(mdlMetrics).values({
-      id,
-      modelName,
+    const result = await createMdlMetric(appDb, modelName, {
       name: metricName,
       expression,
-      description: body.description?.trim() ?? null,
-      updatedAt: new Date(),
+      description: body.description,
     });
-    invalidateMdlRegistryCache();
-    return c.json({ ok: true, id, name: metricName, expression }, 201);
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
+    }
+    return c.json(result, 201);
   });
 
   app.delete('/api/mdl/models/:name/metrics/:metricName', deps.requireAuth, requireAdmin, async (c) => {
@@ -400,56 +205,31 @@ export function registerMdlStudioRoutes(
         cardinality?: MdlCardinality;
         description?: string;
       }>()
-      .catch(() => ({} as any));
+      .catch(() => ({} as {
+        name?: string;
+        from?: { model: string; column: string };
+        to?: { model: string; column: string };
+        cardinality?: MdlCardinality;
+        description?: string;
+      }));
 
     const name = body.name?.trim();
     const cardinality = body.cardinality?.trim();
-    if (!name || !body.from?.model || !body.from?.column || !body.to?.model || !body.to?.column) {
+    if (!name || !cardinality || !body.from?.model || !body.from?.column || !body.to?.model || !body.to?.column) {
       return c.json({ error: 'Relationship name, from, and to endpoints are required' }, 400);
     }
-    if (!cardinality || !VALID_CARDINALITIES.has(cardinality)) {
-      return c.json({ error: 'Invalid cardinality' }, 400);
-    }
 
-    const current = await listMdlModelsWithStatus(appDb);
-    const modelMap = new Map(current.models.map((m) => [m.name, m]));
-    const fromModel = modelMap.get(body.from.model);
-    const toModel = modelMap.get(body.to.model);
-    if (!fromModel?.columns.some((col) => col.name === body.from!.column)) {
-      return c.json({ error: `Invalid from endpoint: ${body.from.model}.${body.from.column}` }, 400);
+    const result = await upsertMdlRelationship(appDb, {
+      name,
+      from: body.from,
+      to: body.to,
+      cardinality,
+      description: body.description,
+    });
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
     }
-    if (!toModel?.columns.some((col) => col.name === body.to!.column)) {
-      return c.json({ error: `Invalid to endpoint: ${body.to.model}.${body.to.column}` }, 400);
-    }
-
-    const id = name;
-    await appDb.db
-      .insert(mdlRelationships)
-      .values({
-        id,
-        name,
-        fromModel: body.from.model,
-        fromColumn: body.from.column,
-        toModel: body.to.model,
-        toColumn: body.to.column,
-        cardinality,
-        description: body.description?.trim() ?? null,
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: mdlRelationships.name,
-        set: {
-          fromModel: body.from.model,
-          fromColumn: body.from.column,
-          toModel: body.to.model,
-          toColumn: body.to.column,
-          cardinality,
-          description: body.description?.trim() ?? null,
-          updatedAt: new Date(),
-        },
-      });
-    invalidateMdlRegistryCache();
-    return c.json({ ok: true, name }, 201);
+    return c.json(result, 201);
   });
 
   app.delete('/api/mdl/relationships/:name', deps.requireAuth, requireAdmin, async (c) => {
@@ -489,82 +269,16 @@ export function registerMdlStudioRoutes(
     const llm = deps.resolveLlm();
     let enrichedModels = 0;
     let metricsAdded = 0;
-    const now = new Date();
 
     for (const model of targets) {
-      const colList = model.columns
-        .map((col) => `- ${col.name} (${col.type})`)
-        .join('\n');
-      const prompt = [
-        `Kamu adalah data architect DWH Indonesia. Buat deskripsi bisnis singkat (Bahasa Indonesia) dan saran metrik KPI SQL untuk tabel berikut.`,
-        `Tabel: ${model.name}`,
-        `Kolom:\n${colList}`,
-        `Jawab HANYA JSON valid tanpa markdown fence dengan bentuk:`,
-        `{"description":"...","columns":[{"name":"...","description":"..."}],"metrics":[{"name":"snake_case","expression":"SUM(...)","description":"..."}]}`,
-        `Jika tabel dimensi (dim_*), metrics boleh array kosong [].`,
-      ].join('\n\n');
-
       try {
-        const raw = await llm.generateSQL(prompt, 'Return strict JSON only.', []);
-        const cleaned = stripMarkdownFences(raw).trim();
-        const parsed = JSON.parse(cleaned) as {
-          description?: string;
-          columns?: Array<{ name: string; description?: string }>;
-          metrics?: Array<{ name: string; expression: string; description?: string }>;
-        };
-
-        let touched = false;
-        if ((!model.description || model.description.trim().length === 0) && parsed.description?.trim()) {
-          await appDb.db
-            .update(mdlModels)
-            .set({ description: parsed.description.trim(), updatedAt: now })
-            .where(eq(mdlModels.name, model.name));
-          touched = true;
-        }
-
-        if (Array.isArray(parsed.columns)) {
-          const existingCols = new Map(model.columns.map((col) => [col.name.toLowerCase(), col]));
-          for (const pc of parsed.columns) {
-            const existing = existingCols.get(pc.name.toLowerCase());
-            if (existing && (!existing.description || existing.description.trim().length === 0) && pc.description?.trim()) {
-              await appDb.db
-                .update(mdlColumns)
-                .set({ description: pc.description.trim(), updatedAt: now })
-                .where(and(eq(mdlColumns.modelName, model.name), eq(mdlColumns.name, existing.name)));
-              touched = true;
-            }
-          }
-        }
-
-        if ((!model.metrics || model.metrics.length === 0) && Array.isArray(parsed.metrics)) {
-          for (const pm of parsed.metrics) {
-            const mName = pm.name?.trim();
-            const mExpr = pm.expression?.trim();
-            if (!mName || !mExpr) continue;
-            await appDb.db
-              .insert(mdlMetrics)
-              .values({
-                id: `${model.name}.${mName}`,
-                modelName: model.name,
-                name: mName,
-                expression: mExpr,
-                description: pm.description?.trim() ?? null,
-                updatedAt: now,
-              })
-              .onConflictDoNothing();
-            metricsAdded += 1;
-            touched = true;
-          }
-        }
-
-        if (touched) enrichedModels += 1;
+        const suggestion = await enrichModelWithLlm(llm, model);
+        const applied = await applyModelEnrichment(appDb, model, suggestion);
+        if (applied.touched) enrichedModels += 1;
+        metricsAdded += applied.metricsAdded;
       } catch {
         // Continue enriching remaining tables if one LLM response fails to parse
       }
-    }
-
-    if (enrichedModels > 0 || metricsAdded > 0) {
-      invalidateMdlRegistryCache();
     }
 
     return c.json({ enrichedModels, metricsAdded });

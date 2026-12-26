@@ -26,6 +26,10 @@ export interface LLMProvider {
     history?: ChatMessage[],
     currentDashboard?: DashboardSpec
   ): Promise<DashboardSpec>;
+  enrichModelMetadata?(model: {
+    name: string;
+    columns: Array<{ name: string; type: string }>;
+  }): Promise<ModelEnrichmentSuggestion>;
 }
 
 export function formatHistoryEntry(msg: ChatMessage): string {
@@ -139,6 +143,49 @@ export function parseDashboardSpecResponse(raw: string): DashboardSpec {
     })),
     slicer: parsed.slicer,
   };
+}
+
+export interface ModelEnrichmentSuggestion {
+  description?: string;
+  columns?: Array<{ name: string; description?: string }>;
+  metrics?: Array<{ name: string; expression: string; description?: string }>;
+}
+
+export function buildAutoEnrichPrompt(model: {
+  name: string;
+  columns: Array<{ name: string; type: string }>;
+}): string {
+  const colList = model.columns
+    .map((col) => `- ${col.name} (${col.type})`)
+    .join("\n");
+  return [
+    "Kamu adalah data architect DWH Indonesia. Buat deskripsi bisnis singkat (Bahasa Indonesia) dan saran metrik KPI SQL untuk tabel berikut.",
+    `Tabel: ${model.name}`,
+    `Kolom:\n${colList}`,
+    "Jawab HANYA JSON valid tanpa markdown fence dengan bentuk:",
+    '{"description":"...","columns":[{"name":"...","description":"..."}],"metrics":[{"name":"snake_case","expression":"SUM(...)","description":"..."}]}',
+    "Jika tabel dimensi (dim_*), metrics boleh array kosong [].",
+  ].join("\n\n");
+}
+
+export function parseAutoEnrichResponse(raw: string): ModelEnrichmentSuggestion {
+  const parsed = parseJsonResilient(raw);
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("LLM returned invalid auto-enrich JSON.");
+  }
+  return parsed as ModelEnrichmentSuggestion;
+}
+
+export async function enrichModelWithLlm(
+  llm: LLMProvider,
+  model: { name: string; columns: Array<{ name: string; type: string }> }
+): Promise<ModelEnrichmentSuggestion> {
+  if (llm.enrichModelMetadata) {
+    return llm.enrichModelMetadata(model);
+  }
+  const prompt = buildAutoEnrichPrompt(model);
+  const raw = await llm.generateSQL(prompt, "Return strict JSON only.", []);
+  return parseAutoEnrichResponse(raw);
 }
 
 export function createLLMProvider(

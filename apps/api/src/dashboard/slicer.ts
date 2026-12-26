@@ -29,40 +29,77 @@ function hasTableAlias(sql: string, tableName: string): boolean {
   return !SQL_CLAUSE_KEYWORDS.has(match[1].toUpperCase());
 }
 
+interface DateColumnRule {
+  pattern: RegExp;
+  column: string;
+}
+
+interface DimensionSlicerRule {
+  key: "cabang" | "divisi";
+  tableName: string;
+  idColumn: string;
+  columnName: string;
+  fkColumn: string;
+  applicableTables?: RegExp;
+}
+
+const DATE_COLUMN_RULES: DateColumnRule[] = [
+  { pattern: /\bfact_(?:inventory|aging_ar)\b/i, column: "tanggal_snapshot" },
+  { pattern: /\bfact_purchasing\b/i, column: "tanggal_po" },
+];
+
+const DEFAULT_DATE_COLUMN = "tanggal";
+
+const DIMENSION_SLICER_RULES: DimensionSlicerRule[] = [
+  {
+    key: "cabang",
+    tableName: "dim_cabang",
+    idColumn: "cabang_id",
+    columnName: "nama_cabang",
+    fkColumn: "cabang_id",
+  },
+  {
+    key: "divisi",
+    tableName: "dim_divisi",
+    idColumn: "divisi_id",
+    columnName: "nama_divisi",
+    fkColumn: "divisi_id",
+    applicableTables: /\b(?:fact_penjualan|fact_sales_targets|dim_sku|dim_salesman)\b/i,
+  },
+];
+
+function resolveDateColumn(sql: string): string {
+  for (const rule of DATE_COLUMN_RULES) {
+    if (rule.pattern.test(sql)) return rule.column;
+  }
+  return DEFAULT_DATE_COLUMN;
+}
+
 function buildDimensionCondition(
   sql: string,
-  tableName: string,
-  idColumn: string,
-  columnName: string,
-  fkColumn: string,
+  rule: DimensionSlicerRule,
   escapedValue: string
 ): string | null {
-  if (new RegExp(`\\b${tableName}\\b`, "i").test(sql)) {
-    const colRef = hasTableAlias(sql, tableName) ? columnName : `${tableName}.${columnName}`;
+  if (new RegExp(`\\b${rule.tableName}\\b`, "i").test(sql)) {
+    const colRef = hasTableAlias(sql, rule.tableName)
+      ? rule.columnName
+      : `${rule.tableName}.${rule.columnName}`;
     return `${colRef} = '${escapedValue}'`;
   }
-  if (
-    tableName === "dim_divisi" &&
-    !/\b(?:fact_penjualan|fact_sales_targets|dim_sku|dim_salesman)\b/i.test(sql)
-  ) {
+  if (rule.applicableTables && !rule.applicableTables.test(sql)) {
     return null;
   }
-  return `${fkColumn} IN (SELECT ${idColumn} FROM ${tableName} WHERE ${columnName} = '${escapedValue}')`;
+  return `${rule.fkColumn} IN (SELECT ${rule.idColumn} FROM ${rule.tableName} WHERE ${rule.columnName} = '${escapedValue}')`;
 }
 
 /**
- * Builds safe SQL WHERE predicates from a SlicerState using actual DWH schema columns.
+ * Builds safe SQL WHERE predicates from a SlicerState using declarative DWH schema rules.
  * Date values are strictly validated as YYYY-MM-DD; string values are single-quote escaped.
  */
 export function buildSlicerConditions(slicer?: SlicerState, sql = ""): string[] {
   if (!slicer) return [];
   const conditions: string[] = [];
-
-  const dateCol = /\bfact_(?:inventory|aging_ar)\b/i.test(sql)
-    ? "tanggal_snapshot"
-    : /\bfact_purchasing\b/i.test(sql)
-      ? "tanggal_po"
-      : "tanggal";
+  const dateCol = resolveDateColumn(sql);
 
   if (slicer.dateFrom && ISO_DATE_RE.test(slicer.dateFrom.trim())) {
     conditions.push(`${dateCol} >= '${slicer.dateFrom.trim()}'`);
@@ -70,26 +107,11 @@ export function buildSlicerConditions(slicer?: SlicerState, sql = ""): string[] 
   if (slicer.dateTo && ISO_DATE_RE.test(slicer.dateTo.trim())) {
     conditions.push(`${dateCol} <= '${slicer.dateTo.trim()}'`);
   }
-  if (slicer.cabang && slicer.cabang.trim().length > 0) {
-    const cond = buildDimensionCondition(
-      sql,
-      "dim_cabang",
-      "cabang_id",
-      "nama_cabang",
-      "cabang_id",
-      escapeSqlString(slicer.cabang.trim())
-    );
-    if (cond) conditions.push(cond);
-  }
-  if (slicer.divisi && slicer.divisi.trim().length > 0) {
-    const cond = buildDimensionCondition(
-      sql,
-      "dim_divisi",
-      "divisi_id",
-      "nama_divisi",
-      "divisi_id",
-      escapeSqlString(slicer.divisi.trim())
-    );
+
+  for (const rule of DIMENSION_SLICER_RULES) {
+    const rawValue = slicer[rule.key]?.trim();
+    if (!rawValue) continue;
+    const cond = buildDimensionCondition(sql, rule, escapeSqlString(rawValue));
     if (cond) conditions.push(cond);
   }
 

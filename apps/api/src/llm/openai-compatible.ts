@@ -1,13 +1,16 @@
 import {
+  buildAutoEnrichPrompt,
   buildDashboardPrompt,
   buildSummarizePrompt,
   buildTitlePrompt,
   cleanGeneratedTitle,
   formatHistoryEntry,
+  parseAutoEnrichResponse,
   parseDashboardSpecResponse,
   stripMarkdownFences,
   type ChatMessage,
   type LLMProvider,
+  type ModelEnrichmentSuggestion,
 } from "./provider";
 import type { DashboardSpec } from "../dashboard/types";
 
@@ -157,5 +160,17 @@ export class OpenAICompatibleProvider implements LLMProvider {
     ];
     const raw = await this.callChatCompletions(messages);
     return parseDashboardSpecResponse(raw);
+  }
+
+  async enrichModelMetadata(model: {
+    name: string;
+    columns: Array<{ name: string; type: string }>;
+  }): Promise<ModelEnrichmentSuggestion> {
+    const prompt = buildAutoEnrichPrompt(model);
+    const raw = await this.callChatCompletions([
+      { role: "system", content: "Return strict JSON only." },
+      { role: "user", content: prompt },
+    ]);
+    return parseAutoEnrichResponse(raw);
   }
 }

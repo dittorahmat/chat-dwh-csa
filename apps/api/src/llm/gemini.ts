@@ -1,12 +1,15 @@
 import {
+  buildAutoEnrichPrompt,
   buildDashboardPrompt,
   buildSummarizePrompt,
   buildTitlePrompt,
   cleanGeneratedTitle,
   formatHistoryEntry,
+  parseAutoEnrichResponse,
   parseDashboardSpecResponse,
   type ChatMessage,
   type LLMProvider,
+  type ModelEnrichmentSuggestion,
 } from "./provider";
 import type { DashboardSpec } from "../dashboard/types";
 
@@ -118,5 +121,18 @@ export class GeminiProvider implements LLMProvider {
       maxOutputTokens: 4096,
     });
     return parseDashboardSpecResponse(raw);
+  }
+
+  async enrichModelMetadata(model: {
+    name: string;
+    columns: Array<{ name: string; type: string }>;
+  }): Promise<ModelEnrichmentSuggestion> {
+    const prompt = buildAutoEnrichPrompt(model);
+    const raw = await this.callGemini(
+      "Return strict JSON only.",
+      [{ role: "user", parts: [{ text: prompt }] }],
+      { responseMimeType: "application/json", temperature: 0.1 }
+    );
+    return parseAutoEnrichResponse(raw);
   }
 }
