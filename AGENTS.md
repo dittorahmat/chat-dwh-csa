@@ -6,7 +6,7 @@
 - Review standards: [CODING_STANDARDS.md](CODING_STANDARDS.md)
 
 ## Verification
-- Run `bun test apps/api/src` during backend iteration, and run `bun run check` (`tsc --noEmit` on `apps/api`, `bun test apps/api/src`, and `bun run build:web`) once before committing. When running parallel subagents in the same workspace, run targeted `bun test <file>` per subagent and `bun run check` once after all complete.
+- Run `bun x tsc --noEmit -p apps/api/tsconfig.json && bun test apps/api/src` during backend iteration (keep `tsc --noEmit` at 0 errors and remove unused imports after refactoring), and run `bun run check` (`tsc --noEmit` on `apps/api`, `bun test apps/api/src`, and `bun run build:web`) once before committing. When running parallel subagents in the same workspace, run targeted `bun test <file>` per subagent and `bun run check` once after all complete.
 - For changes touching `apps/web` UI, run a quick `/browser` visual & interactive smoke check (desktop + mobile) before finishing (see [CODING_STANDARDS.md](CODING_STANDARDS.md) for UI review rules).
 - Wire new guardrails, validators, or semantic rules into `apps/api/src/app.ts` and cover them with unit tests (never leave them as uncalled helpers).
 - Always wire `requireAuth` on new `/api/*` routes (enforced by `auth-routes.test.ts`), keep HTTP routes thin without direct `crypto`/`neon`/`pg`/`drizzle-orm`/`db/schema` imports (enforced by `route-seams.test.ts`), keep `CODING_STANDARDS.md` rules DRY, and verify any SQL filter/slicer injection against `db/init/01-schema.sql` without mutating base widget SQL.

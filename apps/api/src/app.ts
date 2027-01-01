@@ -10,18 +10,16 @@ import {
   isGreetingOrSmallTalk,
   SemanticDictionary,
 } from "./semantic/dictionary";
-import { validateSQL } from "./sql/validator";
 import type { AuthInstance } from "./auth/auth";
 import type { AppDb } from "./db/app-db";
 import { chatMessages, chatSessions, dwhConnectionSettings, savedDashboards } from "./db/schema";
-import { detectChart } from "./chart/detector";
 import { getProactiveInsights } from "./services/proactive-insights";
-import { buildDrillDownSynthesisPrompt, executeAutoDrillDown } from "./drilldown/drilldown";
 import { executeDashboardWidgets } from "./dashboard/executor";
 import type { DashboardSpec, SlicerState, WidgetSpec } from "./dashboard/types";
 import { registerMdlStudioRoutes } from "./routes/mdl-studio";
 import { getCachedMdlRegistry } from "./semantic/mdl-store";
 import { getDialectAdapter } from "./settings/dialect-adapters";
+import { runTextToSqlFlow } from "./flow/text-to-sql-flow";
 
 export interface QueryResult {
   rows: Record<string, unknown>[];
@@ -674,72 +672,73 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
         }
       }
 
-      const rawSql = await activeLlm.generateSQL(message, systemPrompt, history);
+      const flowOutcome = await runTextToSqlFlow({
+        llm: activeLlm,
+        executeQuery: (sql) => db.executeQuery(sql),
+        registry: await getActiveRegistry(),
+        semanticDictionary,
+        systemPrompt,
+        history: history ?? [],
+        message,
+      });
 
-      const validation = validateSQL(rawSql, await getActiveRegistry());
-      if (!validation.valid || !validation.sql) {
-        const errMsg = validation.error ?? "Generated SQL is not allowed";
-        const isSemanticExposureRejection =
-          validation.reason === "unexposed_table" || validation.reason === "hidden_column";
-        const hasForbiddenWriteKeyword =
-          /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE)\b/i.test(rawSql);
-        const isOutOfDomainNonSql =
-          !hasForbiddenWriteKeyword &&
-          (validation.reason === "non_select" || validation.reason === "empty");
+      if (flowOutcome.status === "out_of_domain") {
+        const fallbackAnswer = [
+          "Maaf, pertanyaan Anda berada di luar cakupan data Data Warehouse (DWH) CSAP atau tidak dapat dijawab dengan data yang tersedia saat ini.",
+          "",
+          semanticDictionary.buildDataAvailabilitySummary(),
+        ].join("\n");
 
-        if (isSemanticExposureRejection || isOutOfDomainNonSql) {
-          const fallbackAnswer = [
-            "Maaf, pertanyaan Anda berada di luar cakupan data Data Warehouse (DWH) CSAP atau tidak dapat dijawab dengan data yang tersedia saat ini.",
-            "",
-            semanticDictionary.buildDataAvailabilitySummary(),
-          ].join("\n");
+        return respondAndPersist(fallbackAnswer);
+      }
 
-          return respondAndPersist(fallbackAnswer);
-        }
-
+      if (flowOutcome.status === "validation_error") {
         if (appDb && activeSessionId) {
           await saveAssistantMessage(appDb, activeSessionId, {
-            content: errMsg,
-            error: errMsg,
+            content: flowOutcome.error,
+            error: flowOutcome.error,
           });
         }
         return c.json(
-          { error: errMsg, ...(activeSessionId ? { sessionId: activeSessionId } : {}) },
+          { error: flowOutcome.error, ...(activeSessionId ? { sessionId: activeSessionId } : {}) },
           400
         );
       }
 
-      const { rows, columns } = await db.executeQuery(validation.sql);
-      const drillDown = await executeAutoDrillDown({
-        message,
-        primarySql: validation.sql,
-        systemPrompt,
-        history,
-        llm: activeLlm,
-        semanticDictionary,
-        executeQuery: (sql) => db.executeQuery(sql),
-      });
-      const synthesisPrompt = buildDrillDownSynthesisPrompt(message, drillDown.breakdowns);
-      const answer = await activeLlm.summarizeResult(synthesisPrompt, validation.sql, rows);
-      const chart = detectChart(columns, rows, message);
+      if (flowOutcome.status === "execution_error") {
+        if (appDb && activeSessionId) {
+          await saveAssistantMessage(appDb, activeSessionId, {
+            content: "Failed to process DWH query",
+            error: flowOutcome.error,
+          });
+        }
+        return c.json(
+          {
+            error: "Failed to process DWH query",
+            detail: flowOutcome.error,
+            ...(activeSessionId ? { sessionId: activeSessionId } : {}),
+          },
+          500
+        );
+      }
 
       if (appDb && activeSessionId) {
         await saveAssistantMessage(appDb, activeSessionId, {
-          content: answer,
-          sql: validation.sql,
-          columns,
-          rows,
-          chart,
+          content: flowOutcome.answer,
+          sql: flowOutcome.sql,
+          columns: flowOutcome.columns,
+          rows: flowOutcome.rows,
+          chart: flowOutcome.chart,
         });
       }
 
       return c.json({
         ...(activeSessionId ? { sessionId: activeSessionId } : {}),
-        answer,
-        sql: validation.sql,
-        rows,
-        columns,
-        chart,
+        answer: flowOutcome.answer,
+        sql: flowOutcome.sql,
+        rows: flowOutcome.rows,
+        columns: flowOutcome.columns,
+        chart: flowOutcome.chart,
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : "Unknown error";

@@ -452,7 +452,13 @@ export async function syncMdlSchema(
   await saveModelsWithStatusToAppDb(appDb, merged.models);
   const relationshipsAdded = await insertAutoDetectedRelationships(appDb, foreignKeys);
   return {
-    summary: { ...merged.summary, relationshipsAdded },
+    summary: {
+      addedModels: merged.summary.modelsAdded,
+      addedColumns: merged.summary.columnsAdded,
+      orphanedColumns: merged.summary.columnsOrphaned,
+      restoredColumns: merged.summary.columnsRestored,
+      relationshipsAdded,
+    },
     models: merged.models,
   };
 }
