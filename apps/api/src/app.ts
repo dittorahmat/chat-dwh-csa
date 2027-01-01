@@ -17,9 +17,11 @@ import { getProactiveInsights } from "./services/proactive-insights";
 import { executeDashboardWidgets } from "./dashboard/executor";
 import type { DashboardSpec, SlicerState, WidgetSpec } from "./dashboard/types";
 import { registerMdlStudioRoutes } from "./routes/mdl-studio";
+import { registerDocumentsRoutes } from "./routes/documents";
 import { getCachedMdlRegistry } from "./semantic/mdl-store";
 import { getDialectAdapter } from "./settings/dialect-adapters";
-import { runTextToSqlFlow } from "./flow/text-to-sql-flow";
+import { runChatRouterFlow } from "./flow/chat-router-flow";
+import { listUserDocuments, retrieveUserChunks } from "./rag/documents";
 
 export interface QueryResult {
   rows: Record<string, unknown>[];
@@ -672,15 +674,62 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
         }
       }
 
-      const flowOutcome = await runTextToSqlFlow({
+      const userDocs =
+        appDb && currentUser ? await listUserDocuments(appDb, currentUser.id) : [];
+      const routerOutcome = await runChatRouterFlow({
         llm: activeLlm,
-        executeQuery: (sql) => db.executeQuery(sql),
-        registry: await getActiveRegistry(),
-        semanticDictionary,
-        systemPrompt,
-        history: history ?? [],
         message,
+        documentTitles: userDocs.map((d) => d.title),
+        retrieveChunks: (query) =>
+          appDb && currentUser
+            ? retrieveUserChunks(appDb, currentUser.id, query, 5)
+            : Promise.resolve([]),
+        dwhDeps: {
+          llm: activeLlm,
+          executeQuery: (sql) => db.executeQuery(sql),
+          registry: await getActiveRegistry(),
+          semanticDictionary,
+          systemPrompt,
+          history: history ?? [],
+          message,
+        },
       });
+
+      if (routerOutcome.route === "pdf") {
+        return respondAndPersist(routerOutcome.answer, {
+          route: "pdf",
+          sources: routerOutcome.sources,
+        });
+      }
+
+      if (routerOutcome.route === "hybrid") {
+        const dwhOk = routerOutcome.dwhOutcome.status === "ok" ? routerOutcome.dwhOutcome : null;
+        if (appDb && activeSessionId) {
+          await saveAssistantMessage(appDb, activeSessionId, {
+            content: routerOutcome.answer,
+            sql: dwhOk?.sql,
+            columns: dwhOk?.columns,
+            rows: dwhOk?.rows,
+            chart: dwhOk?.chart,
+          });
+        }
+        return c.json({
+          ...(activeSessionId ? { sessionId: activeSessionId } : {}),
+          route: "hybrid",
+          answer: routerOutcome.answer,
+          sources: routerOutcome.sources,
+          ...(dwhOk
+            ? {
+                sql: dwhOk.sql,
+                rows: dwhOk.rows,
+                columns: dwhOk.columns,
+                chart: dwhOk.chart,
+              }
+            : {}),
+        });
+      }
+
+      const flowOutcome = routerOutcome.dwhOutcome;
 
       if (flowOutcome.status === "out_of_domain") {
         const fallbackAnswer = [
@@ -798,6 +847,11 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
     resolveLlm,
     getEncryptionKey: () =>
       options?.env?.SETTINGS_ENCRYPTION_KEY ?? process.env.SETTINGS_ENCRYPTION_KEY ?? "dev-local-key",
+  });
+
+  registerDocumentsRoutes(app, {
+    requireAuth: requireAuthMiddleware,
+    getAppDb: () => options?.appDb,
   });
 
   return app;

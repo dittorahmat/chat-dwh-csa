@@ -94,6 +94,27 @@ CREATE TABLE IF NOT EXISTS saved_dashboards (
 
 CREATE INDEX IF NOT EXISTS idx_saved_dashboards_user_updated ON saved_dashboards(user_id, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS rag_documents (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  chunk_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rag_chunks (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  chunk_index INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rag_documents_user_created ON rag_documents(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_rag_chunks_user_doc ON rag_chunks(user_id, document_id, chunk_index ASC);
+
 CREATE TABLE IF NOT EXISTS dwh_connection_settings (
   id TEXT PRIMARY KEY,
   dialect TEXT NOT NULL DEFAULT 'postgres',

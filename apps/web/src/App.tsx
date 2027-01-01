@@ -5,6 +5,7 @@ const MdlStudio = lazy(() =>
   import("./components/MdlStudio").then((mod) => ({ default: mod.MdlStudio }))
 );
 import { DataTableWidget } from "./components/DataTableWidget";
+import { DocumentsModal } from "./components/DocumentsModal";
 import { LoginForm } from "./components/LoginForm";
 import { MessageExportBar } from "./components/MessageExportBar";
 import { ProactiveInsights } from "./components/ProactiveInsights";
@@ -18,6 +19,14 @@ interface ChatMessage {
   columns?: string[];
   rows?: Record<string, unknown>[];
   chart?: ChartConfig | null;
+  sources?: Array<{
+    documentId?: string;
+    title: string;
+    filename: string;
+    chunkIndex: number;
+    snippet: string;
+    score: number;
+  }>;
 }
 
 interface ChatSessionItem {
@@ -181,6 +190,7 @@ export default function App() {
   const [health, setHealth] = useState<"checking" | "ok" | "err">("checking");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showMdlStudio, setShowMdlStudio] = useState(false);
+  const [showDocuments, setShowDocuments] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [input, setInput] = useState("");
@@ -935,6 +945,13 @@ export default function App() {
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
+              onClick={() => setShowDocuments(true)}
+              className="rounded-md px-2.5 py-1 text-xs font-medium text-emerald-300 transition hover:bg-slate-800 hover:text-emerald-200"
+            >
+              PDF RAG
+            </button>
+            <button
+              type="button"
               onClick={() => setShowMdlStudio(true)}
               className="rounded-md px-2.5 py-1 text-xs font-medium text-sky-300 transition hover:bg-slate-800 hover:text-sky-200"
             >
@@ -1236,6 +1253,11 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <DocumentsModal
+        open={showDocuments}
+        onClose={() => setShowDocuments(false)}
+      />
 
       {deletingSession && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">

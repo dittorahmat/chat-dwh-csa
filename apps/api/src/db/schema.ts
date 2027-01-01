@@ -153,3 +153,27 @@ export const mdlRelationships = sqliteTable("mdl_relationships", {
   description: text("description"),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
 });
+
+export const ragDocuments = sqliteTable("rag_documents", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  filename: text("filename").notNull(),
+  chunkCount: integer("chunk_count").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});
+
+export const ragChunks = sqliteTable("rag_chunks", {
+  id: text("id").primaryKey(),
+  documentId: text("document_id")
+    .notNull()
+    .references(() => ragDocuments.id, { onDelete: "cascade" }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  chunkIndex: integer("chunk_index").notNull(),
+  content: text("content").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});
