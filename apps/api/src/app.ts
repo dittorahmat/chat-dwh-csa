@@ -533,7 +533,12 @@ type AppVariables = { user: { id: string } | undefined; session: unknown };
       body?.currentDashboard && typeof body.currentDashboard === "object"
         ? body.currentDashboard
         : undefined;
-    const isDashboardMode = Boolean(currentDashboard) || body?.mode === "dashboard";
+    const requestsDashboardOrChart =
+      /\b(dashboard|dasbor|grafik|chart|diagram|visualisasi|visualise|visualize|plot|kpi card)\b/i.test(
+        message
+      );
+    const isDashboardMode =
+      requestsDashboardOrChart && (Boolean(currentDashboard) || body?.mode === "dashboard");
 
     if (!message) {
       return c.json({ error: "Message is required" }, 400);

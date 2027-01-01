@@ -930,39 +930,41 @@ export default function App() {
       </div>
 
       <div className="border-t border-slate-800 p-3">
-        <div className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-white uppercase">
-              {userName.slice(0, 1)}
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-slate-100">
-                {userName}
+        <div className="flex flex-col gap-2 rounded-lg px-2 py-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-white uppercase">
+                {userName.slice(0, 1)}
               </div>
-              <div className="text-[11px] text-slate-400">PT CSAP</div>
+              <div className="min-w-0">
+                <div className="truncate text-xs font-medium text-slate-100">
+                  {userName}
+                </div>
+                <div className="text-[11px] text-slate-400">PT CSAP</div>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            >
+              Logout
+            </button>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setShowDocuments(true)}
-              className="rounded-md px-2.5 py-1 text-xs font-medium text-emerald-300 transition hover:bg-slate-800 hover:text-emerald-200"
+              className="flex-1 rounded-md bg-slate-800/70 px-2.5 py-1.5 text-center text-xs font-medium text-emerald-300 transition hover:bg-slate-800 hover:text-emerald-200"
             >
               PDF RAG
             </button>
             <button
               type="button"
               onClick={() => setShowMdlStudio(true)}
-              className="rounded-md px-2.5 py-1 text-xs font-medium text-sky-300 transition hover:bg-slate-800 hover:text-sky-200"
+              className="flex-1 rounded-md bg-slate-800/70 px-2.5 py-1.5 text-center text-xs font-medium text-sky-300 transition hover:bg-slate-800 hover:text-sky-200"
             >
               MDL Studio
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
-            >
-              Logout
             </button>
           </div>
         </div>
