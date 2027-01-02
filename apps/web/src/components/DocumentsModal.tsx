@@ -14,12 +14,94 @@ interface DocumentsModalProps {
   apiBase?: string;
 }
 
+function decodeXmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+function extractXmlText(xml: string): string {
+  return decodeXmlEntities(
+    xml
+      .replace(/<\/w:p>/g, "\n")
+      .replace(/<w:tab[^>]*\/>/g, " ")
+      .replace(/<w:br[^>]*\/>/g, "\n")
+      .replace(/<[^>]+>/g, ""),
+  )
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /**
- * Lightweight browser-side text extractor for PDFs and text files.
+ * Zero-dependency browser-side .docx text extractor using ZIP headers + DecompressionStream.
+ */
+async function extractDocxText(buffer: ArrayBuffer): Promise<string> {
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  const decoder = new TextDecoder("utf-8");
+  let offset = 0;
+
+  while (offset + 30 <= bytes.length) {
+    const signature = view.getUint32(offset, true);
+    if (signature !== 0x04034b50) break; // Local file header signature
+
+    const compressionMethod = view.getUint16(offset + 8, true);
+    const compressedSize = view.getUint32(offset + 18, true);
+    const fileNameLen = view.getUint16(offset + 26, true);
+    const extraLen = view.getUint16(offset + 28, true);
+    const nameStart = offset + 30;
+    const dataStart = nameStart + fileNameLen + extraLen;
+    const fileName = decoder.decode(bytes.subarray(nameStart, nameStart + fileNameLen));
+
+    if (fileName === "word/document.xml") {
+      const payload = bytes.subarray(dataStart, dataStart + compressedSize);
+      if (compressionMethod === 0) {
+        return extractXmlText(decoder.decode(payload));
+      }
+      if (compressionMethod === 8 && typeof DecompressionStream !== "undefined") {
+        const ds = new DecompressionStream("deflate-raw");
+        const stream = new Blob([payload]).stream().pipeThrough(ds);
+        const xml = await new Response(stream).text();
+        return extractXmlText(xml);
+      }
+    }
+
+    offset = dataStart + compressedSize;
+  }
+
+  return "";
+}
+
+/**
+ * Best-effort readable ASCII/Latin text extractor for legacy binary .doc files.
+ */
+function extractDocText(buffer: ArrayBuffer): string {
+  const raw = new TextDecoder("latin1").decode(buffer);
+  const runs = raw.match(/[A-Za-z0-9.,:;!?()\[\]/%\-+'"\s]{12,}/g) ?? [];
+  return runs
+    .map((r) => r.replace(/\s+/g, " ").trim())
+    .filter((r) => r.length >= 12 && /[A-Za-z]{3,}/.test(r))
+    .join(" ")
+    .trim();
+}
+
+/**
+ * Lightweight browser-side text extractor for PDF, Word (.docx/.doc), and text files.
  * Extracts readable text runs without adding heavy client bundle dependencies.
  */
 async function extractTextInBrowser(file: File): Promise<string> {
-  if (!file.name.toLowerCase().endsWith(".pdf")) {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".docx")) {
+    return extractDocxText(await file.arrayBuffer());
+  }
+  if (lower.endsWith(".doc")) {
+    return extractDocText(await file.arrayBuffer());
+  }
+  if (!lower.endsWith(".pdf")) {
     return file.text();
   }
   const buffer = await file.arrayBuffer();
@@ -96,7 +178,7 @@ export function DocumentsModal({ open, onClose, apiBase = "" }: DocumentsModalPr
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: file.name.replace(/\.(pdf|txt|md)$/i, ""),
+          title: file.name.replace(/\.(pdf|docx?|txt|md)$/i, ""),
           filename: file.name,
           text: extractedText,
         }),
@@ -145,9 +227,9 @@ export function DocumentsModal({ open, onClose, apiBase = "" }: DocumentsModalPr
       <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
         <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-3">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">Dokumen PDF (RAG)</h2>
+            <h2 className="text-lg font-semibold text-slate-900">Dokumen RAG (PDF / Word)</h2>
             <p className="text-xs text-slate-500">
-              AI otomatis memilih menjawab dari PDF Anda, DWH, atau gabungan keduanya.
+              AI otomatis memilih menjawab dari dokumen Anda, DWH, atau gabungan keduanya.
             </p>
           </div>
           <button
@@ -162,14 +244,14 @@ export function DocumentsModal({ open, onClose, apiBase = "" }: DocumentsModalPr
         <div className="mt-4">
           <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-center transition hover:border-slate-400 hover:bg-slate-100">
             <span className="text-sm font-medium text-slate-800">
-              {uploading ? "Mengekstrak & mengunggah..." : "Pilih file PDF / TXT untuk diunggah"}
+              {uploading ? "Mengekstrak & mengunggah..." : "Pilih file PDF / Word (.doc, .docx) / TXT untuk diunggah"}
             </span>
             <span className="mt-1 text-xs text-slate-500">
               Ekstraksi teks dilakukan langsung di browser (aman & privat per user)
             </span>
             <input
               type="file"
-              accept=".pdf,.txt,.md,application/pdf,text/plain"
+              accept=".pdf,.doc,.docx,.txt,.md,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
               disabled={uploading}
               className="hidden"
               onChange={(e) => {
